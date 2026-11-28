@@ -125,6 +125,7 @@ export class Group extends DurableObject<Env> {
         imposed_by TEXT,
         created_at INTEGER NOT NULL
       );
+      CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
       CREATE INDEX IF NOT EXISTS memes_author ON memes (author_member);
       CREATE INDEX IF NOT EXISTS memes_legendary ON memes (legendary);
     `);
@@ -142,6 +143,16 @@ export class Group extends DurableObject<Env> {
       .toArray()[0];
     const member = row?.member;
     return isMemberName(member) ? member : null;
+  }
+
+  /** Code de la partie en cours (une seule partie à la fois pour le groupe). */
+  async currentRoom(): Promise<string | null> {
+    const row = this.sql.exec("SELECT value FROM settings WHERE key = 'current_room'").toArray()[0];
+    return row ? String(row.value) : null;
+  }
+
+  async setCurrentRoom(code: string): Promise<void> {
+    this.sql.exec("INSERT OR REPLACE INTO settings (key, value) VALUES ('current_room', ?)", code);
   }
 
   /** Photothèque active (hors corbeille), telle que le moteur la consomme. */

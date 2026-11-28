@@ -19,11 +19,18 @@
   let photo = $state<string | null>(null);
   let target = $state<string | null>(null);
 
+  // Nouvelle roulette : on repart sans sélection. On ne réagit qu'au changement des photos
+  // proposées (une chaîne), pas à chaque nouvelle vue reçue du serveur : sinon la photo et la
+  // cible choisies s'effaçaient dès qu'un autre joueur faisait quelque chose.
+  const offerKey = $derived(mine?.offer.join(',') ?? '');
   $effect(() => {
-    // Nouvelle roulette : on repart sans sélection.
-    void mine?.offer.join();
+    void offerKey;
     photo = null;
     target = null;
+  });
+  // Une cible qui n'est plus libre (prise par une autre Fauto) est désélectionnée.
+  $effect(() => {
+    if (target && mine && !mine.targets.includes(target)) target = null;
   });
 
   function op(action: { op: 'activate' } | { op: 'cancel' } | { op: 'spin' }) {

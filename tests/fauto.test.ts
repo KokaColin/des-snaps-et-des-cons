@@ -32,11 +32,11 @@ describe('Fauto : attribution', () => {
     expect(fauto(s, 'm0', { op: 'activate' })).toEqual({ ok: false, error: 'fauto_not_holder' });
   });
 
-  it('les résultats durent 40 s quand une Fauto est jouable, 30 s sinon', () => {
+  it('les résultats durent 30 s quand une Fauto est jouable, 20 s sinon', () => {
     const s = atRound1Results(3);
-    expect(s.deadline! - s.phaseStartedAt).toBe(40_000);
+    expect(s.deadline! - s.phaseStartedAt).toBe(30_000);
     const empty = atRound1Results(3, { fauto: 0 });
-    expect(empty.deadline! - empty.phaseStartedAt).toBe(30_000);
+    expect(empty.deadline! - empty.phaseStartedAt).toBe(20_000);
   });
 
   it('un non-détenteur ne peut rien faire', () => {
@@ -151,7 +151,7 @@ describe('Fauto : déroulement', () => {
     playRound(s, () => 10);
     expect(s.round).toBe(3);
     expect(s.phase).toBe('results');
-    expect(s.deadline! - s.phaseStartedAt).toBe(30_000);
+    expect(s.deadline! - s.phaseStartedAt).toBe(20_000);
     expect(fauto(s, h, { op: 'activate' })).toEqual({ ok: false, error: 'fauto_window_closed' });
   });
 

@@ -1,6 +1,6 @@
 # Des Snaps et des Cons — Cahier des charges V1
 
-Version de référence : 28 novembre 2026. Document de travail complet (avec schémas) : https://claude.ai/artifact/11ExaHKnnMkttWKS2wzGjK
+Version de référence : 28 novembre 2026, retours de la première partie intégrés (pause avant le vote, vote 20 s avec note du curseur envoyée d'office, résultats raccourcis, une seule partie à la fois). Document de travail complet (avec schémas) : https://claude.ai/artifact/11ExaHKnnMkttWKS2wzGjK
 
 Toutes les décisions ci-dessous ont été validées par le mainteneur. En cas de doute, ce fichier fait foi ; toute modification de règle passe par une mise à jour de ce fichier **et** des tests (`tests/`).
 
@@ -11,7 +11,7 @@ Party game web (PWA) pour le Groupe des 7 : 3 manches, une photo du groupe par j
 **Dans la V1**
 
 - Comptes pour les 7 membres (mot de passe personnel), invités sans compte pour compléter une partie.
-- Salon avec code ou lien, 3 à 7 joueurs, toujours plus de membres que d'invités.
+- Une seule partie à la fois : on la rejoint depuis l'accueil ou par lien. 3 à 7 joueurs, toujours plus de membres que d'invités.
 - Éditeur de meme rapide (jusqu'à 3 zones de texte, 2 styles, 8 couleurs).
 - Vote anonyme et synchronisé, un meme à la fois, note de 0 à 22.
 - Gadget Fauto, pendant les résultats de la manche 1 ou de la manche 2.
@@ -37,14 +37,15 @@ Une partie = 3 manches ; le gagnant est celui qui cumule le plus de points (66 a
 
 1. **Attribution** : chaque joueur reçoit une photo iconique au hasard (ou sa Fauto imposée). Jamais deux fois la même photo dans une manche ; les photos les moins récemment jouées passent en priorité.
 2. **Création (90 s)** : le joueur légende sa photo. Il peut changer d'image une fois, sauf si c'est une Fauto. Les autres voient qu'il a validé, jamais le contenu. À la fin du chrono, le meme part tel quel (image seule s'il est vide).
-3. **Vote (15 s par meme)** : les memes défilent un par un pour tout le monde, sans nom d'auteur. Chacun note de 0 à 22. Sur son propre meme : « c'est le tien », pas de vote. Une note validée est définitive. Passage anticipé au meme suivant dès que tous les votants connectés ont noté.
-4. **Résultats rapides (30 s, ou 40 s si une Fauto reste jouable)** : chaque meme revient avec son score, son auteur et la note de chaque votant ; les 22 sont tamponnés. Aucun total cumulé avant la fin (suspense). En manches 1 et 2, c'est aussi la fenêtre de la Fauto.
-5. Court chargement (pas d'entracte), puis manche suivante. La manche 3 est annoncée « dernière manche » avec une mise en scène plus forte.
+3. **Place au vote (3 s)** : courte pause pour que tout le monde arrive en même temps sur le premier meme.
+4. **Vote (20 s par meme)** : les memes défilent un par un pour tout le monde, sans nom d'auteur. Chacun note de 0 à 22. Sur son propre meme : « c'est le tien », pas de vote. Une note validée est définitive. Si le chrono se termine avant la validation, **la note affichée sur le curseur est envoyée d'office**. Passage anticipé au meme suivant dès que tous les votants connectés ont noté, mais chaque meme reste affiché au moins 5 s.
+5. **Résultats rapides (20 s, ou 30 s si une Fauto reste jouable ; tous les memes se revoient à la fin)** : chaque meme revient avec son score, son auteur et la note de chaque votant ; les 22 sont tamponnés. Aucun total cumulé avant la fin (suspense). En manches 1 et 2, c'est aussi la fenêtre de la Fauto.
+6. Court chargement (pas d'entracte), puis manche suivante. La manche 3 est annoncée « dernière manche » avec une mise en scène plus forte.
 
 ### Calcul des scores
 
 - Score d'un meme = **moyenne des notes réellement données**, sur 22, affichée avec une décimale, calculée en fractions exactes.
-- Vote manquant (déconnexion, chrono) = remplacé par la moyenne des autres, donc sans effet sur le score.
+- Vote manquant (déconnexion, ou chrono écoulé sans note sur le curseur) = remplacé par la moyenne des autres, donc sans effet sur le score.
 - Meme sans aucun vote réel : 11/22.
 - Joueur absent pendant toute une création : son image part sans texte et elle est notée normalement.
 - Score de manche d'un joueur = score de son meme. Score final = somme des 3 manches.
@@ -88,7 +89,7 @@ Impose un « screen random » (photo de la bibliothèque Fauto) au prochain meme
 ## Comptes, profils et invités
 
 - Compte membre : choix du nom parmi les 7, mot de passe (6 caractères min.) à la première connexion, session d'un an, plusieurs appareils. Réinitialisation par le mainteneur. Mots de passe hachés.
-- Invité : rejoint par lien ou code, saisit un pseudo ; session limitée à la partie (et à la revanche).
+- Invité : rejoint la partie en cours (accueil ou lien), saisit un pseudo ; session limitée à la partie (et à la revanche).
 - Profil : parties jouées, victoires, moyenne reçue, 22 reçus et donnés, badges, memes légendaires, 6 meilleurs memes ; visible par tous les membres.
 - XP (sans effet sur le jeu) : partie terminée +10, chaque point reçu +1, chaque 22 reçu +5, victoire +30, meme légendaire +50. Niveau N = 100 × N XP de plus que le précédent. Seules les parties terminées comptent.
 
@@ -102,7 +103,7 @@ Accueil, Connexion, Rejoindre, Salon, Éditeur, Attente, Vote, Résultats de man
 
 ## États d'une partie
 
-Salon → [Attribution → Création → Vote → Résultats → Chargement] × 3 → Fin de partie → (Revanche → Salon). Depuis n'importe quel état : arrêt si moins de 2 joueurs restent connectés pendant 60 s. C'est le serveur qui fait passer tout le salon d'un état à l'autre ; un joueur qui revient reçoit l'état courant et le temps restant.
+Salon → [Attribution → Création → Place au vote → Vote → Résultats → Chargement] × 3 → Fin de partie → (Revanche → Salon). Depuis n'importe quel état : arrêt si moins de 2 joueurs restent connectés pendant 60 s. C'est le serveur qui fait passer tout le salon d'un état à l'autre ; un joueur qui revient reçoit l'état courant et le temps restant.
 
 ## Déconnexions, erreurs et sécurité
 
@@ -111,7 +112,7 @@ Salon → [Attribution → Création → Vote → Résultats → Chargement] × 
 - Organisateur déconnecté : rôle transmis au plus ancien joueur connecté (membre de préférence).
 - Partie vidée (< 2 connectés pendant 60 s) : arrêtée, non comptée.
 - Personne ne rejoint une partie lancée, sauf reconnexion.
-- Serveur seul arbitre ; aucun meme ni auteur envoyé avant la phase prévue ; votes validés côté serveur ; salons isolés ; codes de 5 lettres ; partie expirée après 2 h d'inactivité ; limitation des tentatives de connexion.
+- Serveur seul arbitre ; aucun meme ni auteur envoyé avant la phase prévue ; votes validés côté serveur ; une seule partie à la fois (identifiant interne de 5 lettres, non affiché) ; partie expirée après 2 h d'inactivité ; limitation des tentatives de connexion.
 
 ## Architecture technique
 
@@ -141,8 +142,8 @@ Tout tient sur l'offre gratuite Cloudflare (Workers + Durable Objects SQLite), *
 | 3 | Comptes | 0 | Connexion sur 2 appareils, mauvais mot de passe refusé, invité sans photothèque | Fait (lot 2) |
 | 4 | Photothèque | 3 | 300 photos importées, grille fluide, restauration corbeille | Fait (lot 2) |
 | 5 | Salon temps réel | 1, 3 | 7 navigateurs, reconnexion au bon écran, hôte remplacé | Fait (lot 2) |
-| 6 | Partie complète | 4, 5 | Parties à 3 et 7 de bout en bout | En validation (lot 3) |
-| 7 | Fauto | 6 | Tous les cas limites rejoués | En validation (lot 3) |
+| 6 | Partie complète | 4, 5 | Parties à 3 et 7 de bout en bout | Fait (lot 3) |
+| 7 | Fauto | 6 | Tous les cas limites rejoués | Fait (lot 3) |
 | 8 | Habillage | 2, 6 | iPhone, Android, ordinateur, ajout à l'écran d'accueil | À faire |
 | 9 | Profils et galerie | 6 | Stats exactes, téléchargement identique à l'écran | À faire |
 | 10 | Tests complets et doc | 7, 8, 9 | Les 11 scénarios du cahier initial passent | À faire |

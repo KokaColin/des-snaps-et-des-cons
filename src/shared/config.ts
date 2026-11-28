@@ -25,7 +25,11 @@ export interface GameConfig {
   maxGuests: number;
   guestNameMaxLength: number;
   creationMs: number;
+  /** Courte pause « place au vote » entre la création et le premier meme. */
+  prevoteMs: number;
   votePerMemeMs: number;
+  /** Durée minimale d'affichage d'un meme, même si tout le monde a déjà noté. */
+  voteMinMs: number;
   resultsMs: number;
   /** Durée des résultats quand un détenteur peut encore jouer sa Fauto. */
   resultsWithGadgetMs: number;
@@ -57,9 +61,11 @@ export const DEFAULT_CONFIG: GameConfig = {
   maxGuests: 3,
   guestNameMaxLength: 12,
   creationMs: 90_000,
-  votePerMemeMs: 15_000,
-  resultsMs: 30_000,
-  resultsWithGadgetMs: 40_000,
+  prevoteMs: 3_000,
+  votePerMemeMs: 20_000,
+  voteMinMs: 5_000,
+  resultsMs: 20_000,
+  resultsWithGadgetMs: 30_000,
   loadingMs: 3_000,
   maxNote: 22,
   neutralScore: 11,

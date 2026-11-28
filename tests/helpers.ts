@@ -42,9 +42,15 @@ export function act(state: GameState, playerId: string, action: Action, now = st
 
 export const layer = (text: string) => ({ text, x: 0.5, y: 0.1, size: 0.09, style: 'classic', color: 'white' });
 
-/** Tout le monde valide un meme portant son identifiant. */
+/** Tout le monde valide un meme portant son identifiant, puis la pause « place au vote » passe. */
 export function submitAll(state: GameState) {
   for (const id of ids(state)) expectOk(act(state, id, { type: 'submit', layers: [layer(`meme de ${id}`)] }));
+  skipPrevote(state);
+}
+
+/** Fin de la courte pause entre la création et le premier meme. */
+export function skipPrevote(state: GameState) {
+  if (state.phase === 'prevote') tick(state, state.deadline!);
 }
 
 /**

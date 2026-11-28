@@ -79,7 +79,7 @@
 {#if askName}
   <main class="screen">
     <button class="link back" onclick={() => go('/')}>← Accueil</button>
-    <h1 class="punk title">PARTIE {code}</h1>
+    <h1 class="punk title">REJOINDRE LA PARTIE</h1>
     <form onsubmit={joinAsGuest}>
       <label class="field">
         Ton pseudo d'invité

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { currentRound, setConnection, setLibrary, tick } from '../src/shared/engine';
+import { currentRound, nextWakeAt, setConnection, setLibrary, tick } from '../src/shared/engine';
 import { drawPhotos } from '../src/shared/photos';
-import { act, expectOk, ids, layer, library, lobby, nextRound, playRound, started, submitAll, voteAll } from './helpers';
+import { act, expectOk, ids, layer, library, lobby, nextRound, playRound, skipPrevote, started, submitAll, voteAll } from './helpers';
 
 describe('Attribution des photos', () => {
   it('une photo différente par joueur dans la manche', () => {
@@ -74,7 +74,7 @@ describe('Création du meme', () => {
     expect(act(s, 'm0', { type: 'reroll' })).toEqual({ ok: false, error: 'reroll_used' });
   });
 
-  it('la manche passe au vote dès que tout le monde a validé', () => {
+  it('la manche passe au vote dès que tout le monde a validé (après la courte pause)', () => {
     const s = started(3);
     submitAll(s);
     expect(s.phase).toBe('vote');
@@ -87,7 +87,7 @@ describe('Création du meme', () => {
     tick(s, s.deadline! - 1);
     expect(s.phase).toBe('creation');
     tick(s, s.deadline!);
-    expect(s.phase).toBe('vote');
+    expect(s.phase).toBe('prevote');
     const memes = currentRound(s).memes;
     expect(memes.m0?.layers[0]?.text).toBe('fini');
     expect(memes.m1?.layers[0]?.text).toBe('en cours');
@@ -104,7 +104,7 @@ describe('Création du meme', () => {
     tick(s, t + 14_999);
     expect(s.phase).toBe('creation');
     tick(s, t + 15_000);
-    expect(s.phase).toBe('vote');
+    expect(s.phase).toBe('prevote');
     expect(currentRound(s).memes.m2?.layers).toEqual([]);
   });
 });
@@ -158,8 +158,16 @@ describe('Vote', () => {
     submitAll(s);
     const round = currentRound(s);
     const author = round.voteOrder[0]!;
-    for (const v of ids(s).filter((id) => id !== author)) act(s, v, { type: 'vote', index: 0, note: 5 });
+    const t = s.phaseStartedAt;
+    for (const v of ids(s).filter((id) => id !== author)) act(s, v, { type: 'vote', index: 0, note: 5 }, t + 1_000);
+    // Le meme reste affiché au moins 5 s, même si tout le monde a noté.
+    expect(round.voteCursor).toBe(0);
+    expect(nextWakeAt(s)).toBe(t + s.config.voteMinMs);
+    tick(s, t + s.config.voteMinMs - 1);
+    expect(round.voteCursor).toBe(0);
+    tick(s, t + s.config.voteMinMs);
     expect(round.voteCursor).toBe(1);
+    expect(s.phaseStartedAt).toBe(t + s.config.voteMinMs);
   });
 
   it('un votant absent ne bloque pas et son vote est neutralisé', () => {
@@ -178,5 +186,68 @@ describe('Vote', () => {
     submitAll(s);
     tick(s, s.deadline!);
     expect(currentRound(s).voteCursor).toBe(1);
+  });
+});
+
+describe('Rythme du vote (retours de la première partie)', () => {
+  it('courte pause « place au vote » de 3 s entre la création et le premier meme', () => {
+    const s = started(3);
+    for (const id of ids(s)) expectOk(act(s, id, { type: 'submit', layers: [] }));
+    expect(s.phase).toBe('prevote');
+    expect(s.deadline! - s.phaseStartedAt).toBe(3_000);
+    expect(act(s, 'm0', { type: 'vote', index: 0, note: 10 })).toEqual({ ok: false, error: 'wrong_phase' });
+    tick(s, s.deadline! - 1);
+    expect(s.phase).toBe('prevote');
+    tick(s, s.deadline!);
+    expect(s.phase).toBe('vote');
+    expect(s.deadline! - s.phaseStartedAt).toBe(20_000);
+  });
+
+  it('la note laissée sur le curseur compte à la fin du chrono, même sans validation', () => {
+    const s = started(3);
+    submitAll(s);
+    const round = currentRound(s);
+    const author = round.voteOrder[0]!;
+    const [a, b] = ids(s).filter((id) => id !== author) as [string, string];
+    expectOk(act(s, a, { type: 'voteDraft', index: 0, note: 15 }));
+    expectOk(act(s, a, { type: 'voteDraft', index: 0, note: 18 })); // il bouge encore le curseur
+    expectOk(act(s, b, { type: 'vote', index: 0, note: 10 }));
+    expect(round.voteCursor).toBe(0); // a n'a pas validé : on attend la fin du chrono
+    tick(s, s.deadline!);
+    expect(round.voteCursor).toBe(1);
+    expect(round.votes[author]).toEqual({ [a]: 18, [b]: 10 });
+  });
+
+  it('une note validée remplace la note du curseur', () => {
+    const s = started(3);
+    submitAll(s);
+    const round = currentRound(s);
+    const author = round.voteOrder[0]!;
+    const a = ids(s).find((id) => id !== author)!;
+    expectOk(act(s, a, { type: 'voteDraft', index: 0, note: 3 }));
+    expectOk(act(s, a, { type: 'vote', index: 0, note: 21 }));
+    expect(act(s, a, { type: 'voteDraft', index: 0, note: 4 })).toEqual({ ok: false, error: 'already_voted' });
+    tick(s, s.deadline!);
+    expect(round.votes[author]?.[a]).toBe(21);
+  });
+
+  it('note du curseur : mêmes contrôles qu’un vote (meme affiché, pas le sien, 0 à 22)', () => {
+    const s = started(3);
+    submitAll(s);
+    const author = currentRound(s).voteOrder[0]!;
+    const a = ids(s).find((id) => id !== author)!;
+    expect(act(s, author, { type: 'voteDraft', index: 0, note: 22 })).toEqual({ ok: false, error: 'own_meme' });
+    expect(act(s, a, { type: 'voteDraft', index: 1, note: 5 })).toEqual({ ok: false, error: 'not_current_meme' });
+    expect(act(s, a, { type: 'voteDraft', index: 0, note: 23 })).toEqual({ ok: false, error: 'invalid_note' });
+  });
+
+  it('sans curseur ni validation (joueur parti), le vote reste neutralisé', () => {
+    const s = started(3);
+    submitAll(s);
+    const round = currentRound(s);
+    const author = round.voteOrder[0]!;
+    tick(s, s.deadline!);
+    expect(round.votes[author] ?? {}).toEqual({});
+    skipPrevote(s);
   });
 });

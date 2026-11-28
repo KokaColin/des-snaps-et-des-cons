@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { untrack } from 'svelte';
   import type { GameView } from '../../../shared/view';
   import GameHeader from '../../components/GameHeader.svelte';
   import MemeCanvas from '../../components/MemeCanvas.svelte';
@@ -10,12 +11,22 @@
   let { room, view }: { room: Room; view: GameView } = $props();
 
   const vote = $derived(view.vote!);
-  let note = $state(11);
+  // Note de départ : celle déjà enregistrée (retour après déconnexion), sinon 11.
+  let note = $state(untrack(() => view.vote?.myDraft ?? 11));
   let sending = $state(false);
   // Note affichée : celle déjà validée si elle existe, sinon celle du curseur.
   const shown = $derived(vote.myNote ?? note);
   const look = $derived(noteStyle(shown));
   const locked = $derived(vote.myNote !== null || sending);
+
+  // La note du curseur est enregistrée au fil de l'eau (y compris celle de départ) :
+  // si le chrono se termine avant la validation, c'est elle qui compte.
+  $effect(() => {
+    const value = note;
+    if (vote.isMine || vote.myNote !== null) return;
+    const timer = setTimeout(() => room.send({ type: 'voteDraft', index: vote.index, note: value }), 250);
+    return () => clearTimeout(timer);
+  });
 
   function send() {
     vibrate();
@@ -69,6 +80,9 @@
 
     {#if room.lastError}<p class="error" role="alert">{errorMessage(room.lastError)}</p>{/if}
 
+    {#if vote.myNote === null}
+      <p class="auto">Pas validé à temps ? Cette note part toute seule.</p>
+    {/if}
     <button class="big submit" onclick={send} disabled={locked}>
       {vote.myNote !== null ? 'NOTE ENVOYÉE' : 'Valider ma note'}
     </button>
@@ -222,6 +236,13 @@
   }
   .note-range:disabled {
     opacity: 0.5;
+  }
+  .auto {
+    margin: -6px 0 0;
+    text-align: center;
+    font-weight: 600;
+    font-size: 12px;
+    color: var(--text-3);
   }
   .submit {
     margin-top: auto;

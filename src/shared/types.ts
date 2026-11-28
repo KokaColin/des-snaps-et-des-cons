@@ -6,7 +6,7 @@ import type { FautoState } from './gadgets/fauto';
 
 export type PlayerId = string;
 
-export type Phase = 'lobby' | 'creation' | 'vote' | 'results' | 'loading' | 'final' | 'aborted';
+export type Phase = 'lobby' | 'creation' | 'prevote' | 'vote' | 'results' | 'loading' | 'final' | 'aborted';
 
 export type PlayerKind = 'member' | 'guest';
 
@@ -76,6 +76,11 @@ export interface RoundState {
   voteCursor: number;
   /** votes[auteur][votant] = note */
   votes: Record<PlayerId, Record<PlayerId, number>>;
+  /**
+   * Note affichée sur le curseur mais pas encore validée : elle compte comme un vote si le chrono
+   * du meme se termine avant la validation. Absent des parties commencées avant ce champ.
+   */
+  voteDrafts?: Record<PlayerId, Record<PlayerId, number>>;
   results: RoundResults | null;
 }
 

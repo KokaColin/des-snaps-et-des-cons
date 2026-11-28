@@ -12,13 +12,21 @@ Dernière mise à jour : 28 novembre 2026.
 
 - Lot 1 terminé : mise en place, moteur de jeu pur (`src/shared/`), maquettes validées.
 - Lot 2 terminé (fusionné le 28 novembre 2026) : comptes, photothèque, salon temps réel.
-- Lot 3 (jeu complet), en attente de validation :
+- Lot 3 terminé (fusionné le 28 novembre 2026) :
   - **Rendu des memes** (`src/client/lib/meme-render.ts`) : un seul code dessine sur canvas l'aperçu de l'éditeur, les memes du vote, des résultats, du récap et l'image téléchargée. L'aperçu est donc l'image finale.
   - **Éditeur** (`screens/game/Editor.svelte`) : modèle haut/bas, 3 zones déplaçables au doigt, Classique / Bandeau Snap, A−/A+, 8 couleurs, changer d'image (1 fois, jamais une Fauto), brouillon envoyé au serveur au fil de l'eau (à la fin du chrono, le meme part tel quel), écran d'attente, bandeau « X t'a envoyé une Fauto ! ».
   - **Vote** : meme « auteur : mystère », grande note à paliers (0 triste, gris → crème, jaune → orange, 22 « LÉGENDAIRE ! » avec explosion), curseur, « c'est le tien », compteur « x/y ont noté ».
   - **Résultats** : polaroïds classés, score tagué, tampons « 22 · prénom », notes de chaque votant, « Fauto de X », mention légendaire ; autocollant FAUTO ! pour le détenteur (activer → roulette → photo + cible → envoi, annulation avec avertissement), « N Fauto en circulation » pour les autres.
   - **Annonces** entre les manches (« DERNIÈRE MANCHE » plus forte), **fin de partie** : révélation du dernier au premier, podium, 3 badges gwero, récap horizontal de tous les memes avec téléchargement, revanche.
   - **Enregistrement** (`src/shared/record.ts` + `Group.recordGame`) : chaque partie terminée est gardée une fois (tables `games` et `memes`, votants avec mention invité) ; la photo d'un meme légendaire est marquée et n'est jamais purgée. Base des profils et de la galerie du lot 4.
+
+- Lot 3.1 (retours de la première partie), en attente de validation :
+  - Pause « Place au vote ! » de 3 s entre la création et le premier meme.
+  - Vote : 20 s par meme (au lieu de 15), chaque meme reste au moins 5 s à l'écran ; la note du curseur est enregistrée au fil de l'eau (action `voteDraft`) et compte à la fin du chrono, même sans validation (la note de départ, 11, aussi).
+  - Résultats de manche raccourcis : 20 s, ou 30 s si une Fauto est jouable (tous les memes se revoient à la fin).
+  - Une seule partie à la fois : « Créer » rejoint la partie en cours si elle existe, l'accueil propose « Rejoindre la partie », plus de code affiché (le lien reste partageable).
+  - Éditeur : la photo ne bloque plus le défilement (seules les zones de texte captent le doigt), elle prend au plus 40 % de l'écran, « Valider » reste collé en bas.
+  - Fauto : la photo et la cible choisies ne s'effacent plus à chaque mise à jour reçue du serveur (cause du « il faut re-sélectionner et re-valider »).
 
 ## Décisions techniques (lots 2 et 3)
 
