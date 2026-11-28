@@ -14,7 +14,7 @@ Party game multijoueur du Groupe des 7 : chacun reçoit une photo du groupe, la 
 | --- | --- | --- |
 | 1. Fondations | Mise en place, moteur de jeu testé, maquettes | Terminé |
 | 2. Cœur multijoueur | Comptes, photothèque, salon temps réel | Terminé |
-| 3. Jeu complet | Partie jouable de bout en bout, Fauto | En validation |
+| 3. Jeu complet | Partie jouable de bout en bout, Fauto | Terminé (retours de la 1re partie en validation) |
 | 4. Finition | Habillage, profils, galerie, tests complets, doc | À venir |
 
 ## Organisation du code

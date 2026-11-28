@@ -7,6 +7,7 @@
   import Announce from './game/Announce.svelte';
   import Editor from './game/Editor.svelte';
   import Final from './game/Final.svelte';
+  import PreVote from './game/PreVote.svelte';
   import Results from './game/Results.svelte';
   import Vote from './game/Vote.svelte';
 
@@ -17,6 +18,8 @@
   {#key view.round}
     <Editor {room} {view} />
   {/key}
+{:else if view.phase === 'prevote'}
+  <PreVote {view} />
 {:else if view.phase === 'vote' && view.vote}
   {#key `${view.round}-${view.vote.index}`}
     <Vote {room} {view} />

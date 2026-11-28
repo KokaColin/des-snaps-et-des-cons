@@ -33,10 +33,12 @@ export type Action =
    * par sa position dans l'ordre de passage, pour qu'une note en retard ne tombe pas sur le suivant.
    */
   | { type: 'vote'; index: number; note: number }
+  /** Note affichée sur le curseur, pas encore validée : envoyée d'office à la fin du chrono. */
+  | { type: 'voteDraft'; index: number; note: number }
   | ({ type: 'gadget' } & GadgetAction)
   | { type: 'rematch' };
 
-const IN_GAME_PHASES = new Set(['creation', 'vote', 'results', 'loading']);
+const IN_GAME_PHASES = new Set(['creation', 'prevote', 'vote', 'results', 'loading']);
 
 // ---------------------------------------------------------------------------------------------
 // Création et salon
@@ -225,6 +227,9 @@ export function dispatch(state: GameState, playerId: PlayerId, action: Action, n
     case 'vote':
       return vote(state, playerId, action.index, action.note, now);
 
+    case 'voteDraft':
+      return voteDraft(state, playerId, action.index, action.note);
+
     case 'gadget': {
       const { gadget, ...rest } = action;
       if (typeof gadget !== 'string' || !Object.hasOwn(GADGETS, gadget)) return fail('unknown_gadget');
@@ -293,8 +298,32 @@ function vote(state: GameState, voterId: PlayerId, index: number, note: number, 
   const votes = (round.votes[authorId] ??= {});
   if (votes[voterId] !== undefined) return fail('already_voted');
   votes[voterId] = note;
-  if (currentMemeFullyVoted(state)) advanceVote(state, now);
+  delete round.voteDrafts?.[authorId]?.[voterId];
+  const early = earlyAdvanceAt(state);
+  if (early !== null && early <= now) advanceVote(state, now);
   return OK;
+}
+
+/** Note du curseur pas encore validée : gardée pour être comptée à la fin du chrono du meme. */
+function voteDraft(state: GameState, voterId: PlayerId, index: number, note: number): Result {
+  if (state.phase !== 'vote') return fail('wrong_phase');
+  const round = currentRound(state);
+  const authorId = round.voteOrder[round.voteCursor];
+  if (index !== round.voteCursor || !authorId) return fail('not_current_meme');
+  if (voterId === authorId) return fail('own_meme');
+  if (!Number.isInteger(note) || note < 0 || note > state.config.maxNote) return fail('invalid_note');
+  if (round.votes[authorId]?.[voterId] !== undefined) return fail('already_voted');
+  ((round.voteDrafts ??= {})[authorId] ??= {})[voterId] = note;
+  return OK;
+}
+
+/**
+ * Passage anticipé au meme suivant : tous les votants connectés ont noté, et le meme est resté
+ * affiché au moins `voteMinMs`. Renvoie l'instant de ce passage, ou null s'il n'est pas acquis.
+ */
+function earlyAdvanceAt(state: GameState): number | null {
+  if (state.phase !== 'vote' || !currentMemeFullyVoted(state)) return null;
+  return state.phaseStartedAt + state.config.voteMinMs;
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -310,7 +339,11 @@ export function tick(state: GameState, now: number): boolean {
   // Plusieurs échéances peuvent être dépassées d'un coup (serveur endormi) : on rattrape.
   for (let guard = 0; guard < 50; guard++) {
     if (state.phase === 'creation') maybeEndCreationEarly(state, now);
-    if (state.phase === 'vote' && currentMemeFullyVoted(state)) advanceVote(state, now);
+    const early = earlyAdvanceAt(state);
+    if (early !== null && early <= now && (state.deadline === null || early <= state.deadline)) {
+      advanceVote(state, early);
+      continue;
+    }
     if (state.deadline === null || now < state.deadline) break;
     onDeadline(state, state.deadline);
   }
@@ -325,6 +358,8 @@ export function nextWakeAt(state: GameState): number | null {
   if (state.lowConnectivitySince !== null) {
     candidates.push(state.lowConnectivitySince + state.config.abandonAfterMs);
   }
+  const early = earlyAdvanceAt(state);
+  if (early !== null) candidates.push(early);
   if (state.phase === 'creation') {
     const round = currentRound(state);
     for (const p of state.players) {
@@ -340,6 +375,9 @@ function onDeadline(state: GameState, at: number): void {
   switch (state.phase) {
     case 'creation':
       endCreation(state, at);
+      break;
+    case 'prevote':
+      setPhase(state, 'vote', at, state.config.votePerMemeMs);
       break;
     case 'vote':
       advanceVote(state, at);
@@ -419,7 +457,9 @@ function endCreation(state: GameState, now: number): void {
   }
   round.voteOrder = shuffle(state.rng, Object.keys(round.memes));
   round.voteCursor = 0;
-  setPhase(state, 'vote', now, state.config.votePerMemeMs);
+  round.voteDrafts = {};
+  // Courte pause « place au vote » : tout le monde arrive sur le premier meme en même temps.
+  setPhase(state, 'prevote', now, state.config.prevoteMs);
 }
 
 /** Tous les votants attendus (connectés, hors auteur) ont noté le meme affiché. */
@@ -433,6 +473,16 @@ function currentMemeFullyVoted(state: GameState): boolean {
 
 function advanceVote(state: GameState, now: number): void {
   const round = currentRound(state);
+  // Les notes laissées sur le curseur sans validation comptent comme des votes.
+  const authorId = round.voteOrder[round.voteCursor];
+  const drafts = authorId ? round.voteDrafts?.[authorId] : undefined;
+  if (authorId && drafts) {
+    const votes = (round.votes[authorId] ??= {});
+    for (const [voterId, note] of Object.entries(drafts)) {
+      if (votes[voterId] === undefined && voterId !== authorId) votes[voterId] = note;
+    }
+    delete round.voteDrafts?.[authorId];
+  }
   round.voteCursor += 1;
   if (round.voteCursor < round.voteOrder.length) {
     setPhase(state, 'vote', now, state.config.votePerMemeMs);

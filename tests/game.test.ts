@@ -103,8 +103,8 @@ describe('Déconnexions', () => {
 
   it('serveur endormi longtemps : les échéances en retard sont rattrapées dans l’ordre', () => {
     const s = started(3);
-    // Personne ne joue : création (90 s) puis 3 memes au vote (3 × 15 s) → résultats.
-    tick(s, s.phaseStartedAt + 90_000 + 45_000);
+    // Personne ne joue : création (90 s), pause (3 s), puis 3 memes au vote (3 × 20 s) → résultats.
+    tick(s, s.phaseStartedAt + 90_000 + 3_000 + 60_000);
     expect(s.phase).toBe('results');
     expect(currentRound(s).results!.memes.every((m) => toNumber(m.score) === 11)).toBe(true);
   });

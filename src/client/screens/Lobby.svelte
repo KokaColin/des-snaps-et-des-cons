@@ -33,7 +33,7 @@
   async function share() {
     if (navigator.share) {
       try {
-        await navigator.share({ title: 'Des Snaps et des Cons', text: `Partie ${view.code}`, url: link });
+        await navigator.share({ title: 'Des Snaps et des Cons', text: 'Rejoins la partie !', url: link });
         return;
       } catch {
         // partage annulé : on copie le lien à la place
@@ -57,14 +57,13 @@
 <main class="screen">
   <Logo />
 
-  <div class="taped code">
-    <span class="code-label">code de la partie</span>
-    <span class="code-value">{view.code}</span>
+  <div class="taped invite">
+    <span class="invite-label">la partie du groupe</span>
+    <span class="invite-text">on rejoint depuis l'accueil</span>
   </div>
 
   <div class="share">
     <button class="ghost" onclick={share}>{copied === 'lien' ? 'Lien copié !' : 'Partager le lien'}</button>
-    <button class="ghost" onclick={() => copy(view.code, 'code')}>{copied === 'code' ? 'Copié !' : 'Copier le code'}</button>
   </div>
 
   <div class="count">
@@ -129,7 +128,7 @@
 </main>
 
 <style>
-  .code {
+  .invite {
     align-self: center;
     margin-top: 4px;
     display: flex;
@@ -137,14 +136,14 @@
     align-items: center;
     gap: 2px;
   }
-  .code-label {
+  .invite-label {
     font-weight: 600;
     font-size: 13px;
   }
-  .code-value {
+  .invite-text {
     font-family: var(--bangers);
-    font-size: 40px;
-    letter-spacing: 6px;
+    font-size: 26px;
+    letter-spacing: 1px;
     line-height: 1.05;
   }
   .share {

@@ -21,6 +21,9 @@
   let layers = $state<TextLayer[]>(untrack(() => $state.snapshot(view.creation?.draft ?? defaultLayers()) as TextLayer[]));
   let selected = $state<number | null>(0);
   let input = $state<HTMLInputElement | null>(null);
+  // La photo prend au plus 40 % de l'écran : les outils restent visibles sans défiler.
+  let screenH = $state(800);
+  const photoMax = $derived(Math.max(180, Math.round(screenH * 0.4)));
 
   const current = $derived(selected !== null ? layers[selected] : undefined);
   const submittedCount = $derived(view.players.filter((p) => p.done).length);
@@ -68,6 +71,8 @@
   }
 </script>
 
+<svelte:window bind:innerHeight={screenH} />
+
 {#if creation.submitted}
   <main class="screen">
     <GameHeader {view} {room} info="{submittedCount}/{view.players.length} ont validé">
@@ -103,6 +108,7 @@
         photoId={assignment.photoId}
         {layers}
         editable
+        maxHeight={photoMax}
         {selected}
         onselect={(i) => (selected = i)}
         onmove={(i, x, y) => {
@@ -175,13 +181,13 @@
 
 <style>
   .editor {
-    gap: 14px;
+    gap: 10px;
   }
   .pola {
     position: relative;
     align-self: center;
-    width: min(100%, 360px);
-    padding: 10px 10px 12px;
+    width: min(100%, 380px);
+    padding: 8px 8px 10px;
     background: var(--paper);
     transform: rotate(-1deg);
     box-shadow: 5px 5px 0 #000;
@@ -269,6 +275,9 @@
     box-shadow: 0 0 0 3px var(--yellow);
   }
   .submit {
+    position: sticky;
+    bottom: max(12px, env(safe-area-inset-bottom));
+    z-index: 5;
     margin-top: auto;
   }
   .sent {

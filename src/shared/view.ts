@@ -46,6 +46,8 @@ export interface GameView {
     meme: MemeRecipe;
     isMine: boolean;
     myNote: number | null;
+    /** Note du curseur enregistrée mais pas validée (envoyée d'office à la fin du chrono). */
+    myDraft: number | null;
     /** Notes déjà données sur ce meme / nombre de votants (tout le monde sauf l'auteur). */
     voted: number;
     voters: number;
@@ -121,6 +123,7 @@ export function viewFor(state: GameState, me: PlayerId, now: number): GameView {
             meme: structuredClone(round.memes[currentAuthor] as MemeRecipe),
             isMine: currentAuthor === me,
             myNote: round.votes[currentAuthor]?.[me] ?? null,
+            myDraft: round.voteDrafts?.[currentAuthor]?.[me] ?? null,
             voted: Object.keys(round.votes[currentAuthor] ?? {}).length,
             voters: state.players.length - 1,
           }

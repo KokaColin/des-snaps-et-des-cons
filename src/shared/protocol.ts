@@ -81,6 +81,13 @@ export interface PhotosResponse {
   trashDays: number;
 }
 
+/** Partie en cours du groupe (une seule à la fois). */
+export interface CurrentRoom {
+  code: string | null;
+  phase: string | null;
+  players: number;
+}
+
 export interface RoomInfo {
   exists: boolean;
   phase: string | null;

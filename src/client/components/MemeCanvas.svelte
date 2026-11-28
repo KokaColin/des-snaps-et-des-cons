@@ -11,6 +11,7 @@
     selected = null,
     onselect,
     onmove,
+    maxHeight = null,
   }: {
     photoId: string;
     layers: TextLayer[];
@@ -18,9 +19,11 @@
     selected?: number | null;
     onselect?: (index: number) => void;
     onmove?: (index: number, x: number, y: number) => void;
+    /** Hauteur maximale en pixels : l'image rétrécit pour laisser les outils visibles. */
+    maxHeight?: number | null;
   } = $props();
 
-  let width = $state(0);
+  let available = $state(0);
   let canvas = $state<HTMLCanvasElement | null>(null);
   let photo = $state<HTMLImageElement | null>(null);
   let failed = $state(false);
@@ -43,6 +46,7 @@
   });
 
   const ratio = $derived(photo ? photo.naturalHeight / photo.naturalWidth : 0.75);
+  const width = $derived(Math.round(maxHeight ? Math.min(available, maxHeight / ratio) : available));
   const height = $derived(Math.round(width * ratio));
 
   $effect(() => {
@@ -93,7 +97,8 @@
   }
 </script>
 
-<div class="meme" bind:clientWidth={width} style:height="{height}px">
+<div class="fit" bind:clientWidth={available}>
+<div class="meme" style:width="{width}px" style:height="{height}px">
   <canvas bind:this={canvas} style:width="{width}px" style:height="{height}px" aria-hidden="true"></canvas>
   {#if failed}<span class="missing">photo introuvable</span>{/if}
   {#if editable}
@@ -117,15 +122,19 @@
     {/each}
   {/if}
 </div>
+</div>
 
 <style>
+  .fit {
+    width: 100%;
+    display: flex;
+    justify-content: center;
+  }
   .meme {
     position: relative;
-    width: 100%;
     background-color: #3a3530;
     background-image: repeating-linear-gradient(135deg, rgba(255, 255, 255, 0.04) 0 10px, transparent 10px 20px);
     overflow: hidden;
-    touch-action: none;
   }
   canvas {
     display: block;
