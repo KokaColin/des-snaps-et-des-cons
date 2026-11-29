@@ -3,6 +3,7 @@
   import { compare, format, type Fraction } from '../../../shared/fraction';
   import type { MemeResult, Standing } from '../../../shared/types';
   import type { GameView } from '../../../shared/view';
+  import BadgeIcon from '../../components/BadgeIcon.svelte';
   import ScoredMeme from '../../components/ScoredMeme.svelte';
   import { errorMessage } from '../../lib/errors';
   import { vibrate } from '../../lib/meme-render';
@@ -35,10 +36,10 @@
   const standingOf = (id: string) => standings.find((s) => s.playerId === id) as Standing;
 
   const badges = $derived([
-    { key: 'goofy', label: 'goofy ass gwero', ids: final.results.badges.goofy, value: (s: Standing) => s.total, unit: 'PTS' },
-    { key: 'broke', label: 'broke ass gwero', ids: final.results.badges.broke, value: (s: Standing) => s.total, unit: 'PTS' },
+    { key: 'goofy' as const, label: 'goofy ass gwero', ids: final.results.badges.goofy, value: (s: Standing) => s.total, unit: 'PTS' },
+    { key: 'broke' as const, label: 'broke ass gwero', ids: final.results.badges.broke, value: (s: Standing) => s.total, unit: 'PTS' },
     {
-      key: 'shame',
+      key: 'shame' as const,
       label: 'shame ass gwero',
       ids: final.results.badges.shame,
       value: (s: Standing) => s.averageGiven as Fraction,
@@ -101,24 +102,7 @@
       {#each badges as b (b.key)}
         {#if b.ids.length > 0}
           <div class="badge">
-            {#if b.key === 'goofy'}
-              <svg width="30" height="30" viewBox="0 0 30 30" role="img" aria-label="Couronne : le plus de points">
-                <path d="M4 21L5.5 8.5L11 14.5L15 5.5L19 14.5L24.5 8.5L26 21Z" fill="#ffe433" /><rect x="4" y="22.5" width="22" height="3.5" fill="#ffe433" />
-              </svg>
-            {:else if b.key === 'broke'}
-              <svg width="30" height="30" viewBox="0 0 30 30" role="img" aria-label="Pièce cassée : le moins de points">
-                <path d="M14 3.5A11.5 11.5 0 0 0 14 26.5L16 20L12.5 15L16 9.5Z" fill="#f3ecdc" />
-                <path d="M17.5 4A11.5 11.5 0 0 1 17.5 26L19.5 19.5L16 15L19.5 9.5Z" fill="#f3ecdc" transform="translate(1.5 1) rotate(6 22 15)" />
-              </svg>
-            {:else}
-              <svg width="30" height="30" viewBox="0 0 30 30" role="img" aria-label="Rat : le plus radin dans ses notes">
-                <path d="M7 21.5C3 21 1.5 24.5 4 26.5C6 28 9.5 27 12 25.5" fill="none" stroke="#f3ecdc" stroke-width="1.8" stroke-linecap="round" />
-                <path d="M6 21.5C6 15 11 11.5 17 12C21 12.3 24 14.5 26 17.2L28.5 18.6L26 20C24.5 21.6 21.5 22.5 17.5 22.5H8C6.8 22.5 6 22.2 6 21.5Z" fill="#f3ecdc" />
-                <circle cx="19" cy="11" r="3.4" fill="#f3ecdc" /><circle cx="19" cy="11" r="1.8" fill="#e63b2e" />
-                <circle cx="23.3" cy="16.3" r="1.1" fill="#17161b" /><circle cx="28.4" cy="18.6" r="1.1" fill="#e63b2e" />
-                <path d="M11 22.5V25M19 22.5V25" stroke="#f3ecdc" stroke-width="1.8" stroke-linecap="round" />
-              </svg>
-            {/if}
+            <BadgeIcon kind={b.key} />
             <span class="bn-wrap"><span class="bn {b.key}">{b.label}</span></span>
             <span class="holders">
               {#each b.ids as id (id)}
@@ -308,7 +292,7 @@
   .badge:nth-child(odd) {
     transform: rotate(-0.6deg);
   }
-  .badge svg {
+  .badge :global(svg) {
     flex: none;
   }
   .bn-wrap {

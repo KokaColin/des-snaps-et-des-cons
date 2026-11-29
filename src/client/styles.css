@@ -34,6 +34,15 @@ body {
   font-family: var(--archivo);
   font-weight: 500;
   -webkit-tap-highlight-color: transparent;
+  /* iPhone : pas d'agrandissement automatique du texte en paysage. */
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+}
+
+/* Pas de zoom au double appui sur les boutons (réponse immédiate au doigt). */
+button,
+a {
+  touch-action: manipulation;
 }
 
 a {

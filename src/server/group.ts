@@ -7,11 +7,15 @@ import {
   PASSWORD_MIN_LENGTH,
   PHOTO_MAX_SIDE,
   TRASH_DAYS,
+  type GalleryResponse,
   type MeResponse,
   type PhotoInfo,
   type PhotosResponse,
+  type ProfileResponse,
+  type ProfilesResponse,
 } from '../shared/protocol';
 import type { GameRecord } from '../shared/record';
+import { buildProfile, legendaryGallery, profileSummaries } from '../shared/stats';
 import type { LibrarySnapshot, PhotoCategory } from '../shared/types';
 import type { Env } from './env';
 import { hashPassword, randomToken, sha256Hex, timingSafeEqualText, verifyPassword } from './lib/crypto';
@@ -40,6 +44,7 @@ import {
 const DAY_MS = 24 * 3600_000;
 const TRASH_MS = TRASH_DAYS * DAY_MS;
 const CATEGORIES: readonly PhotoCategory[] = ['iconic', 'fauto'];
+const PROFILE_ROUTE = /^\/api\/profils\/([^/]+)$/;
 const PHOTO_ROUTE = /^\/api\/photos\/([A-Za-z0-9_-]{16,32})(?:\/(full|thumb|restore))?$/;
 
 type Row = Record<string, SqlStorageValue>;
@@ -236,6 +241,10 @@ export class Group extends DurableObject<Env> {
       if (path === '/api/admin/reset' && method === 'POST') return await this.adminReset(request);
       if (path === '/api/photos' && method === 'GET') return await this.listPhotos(request);
       if (path === '/api/photos' && method === 'POST') return await this.uploadPhoto(request);
+      if (path === '/api/profils' && method === 'GET') return await this.profiles(request);
+      if (path === '/api/legendaires' && method === 'GET') return await this.gallery(request);
+      const profile = PROFILE_ROUTE.exec(path);
+      if (profile && method === 'GET') return await this.profile(request, decodeURIComponent(profile[1] as string));
 
       const match = PHOTO_ROUTE.exec(path);
       if (match) {
@@ -508,6 +517,35 @@ export class Group extends DurableObject<Env> {
       )
       .toArray()[0];
     return row ? toPhotoInfo(row) : null;
+  }
+
+  // --- Profils et galerie légendaire --------------------------------------------------------
+
+  /** Parties terminées enregistrées, de la plus ancienne à la plus récente. */
+  private records(): GameRecord[] {
+    return this.sql
+      .exec('SELECT data FROM games ORDER BY ended_at')
+      .toArray()
+      .map((row) => JSON.parse(String(row.data)) as GameRecord);
+  }
+
+  private async profiles(request: Request): Promise<Response> {
+    if (!(await this.currentMember(request))) return error('members_only', 401);
+    const body: ProfilesResponse = { profiles: profileSummaries(this.records()) };
+    return json(body);
+  }
+
+  private async profile(request: Request, name: string): Promise<Response> {
+    if (!(await this.currentMember(request))) return error('members_only', 401);
+    if (!isMemberName(name)) return error('unknown_member', 404);
+    const body: ProfileResponse = { profile: buildProfile(name, this.records()) };
+    return json(body);
+  }
+
+  private async gallery(request: Request): Promise<Response> {
+    if (!(await this.currentMember(request))) return error('members_only', 401);
+    const body: GalleryResponse = { memes: legendaryGallery(this.records()) };
+    return json(body);
   }
 
   // --- Ménage (alarme) ------------------------------------------------------------------------

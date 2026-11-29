@@ -1,0 +1,17 @@
+{
+  "name": "Des Snaps et des Cons",
+  "short_name": "Snaps & Cons",
+  "description": "Le party game du Groupe des 7 : des photos, des légendes, des notes sur 22.",
+  "lang": "fr",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#17161b",
+  "theme_color": "#17161b",
+  "icons": [
+    { "src": "/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

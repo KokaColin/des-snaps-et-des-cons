@@ -1,6 +1,6 @@
 # Où on en est — reprise du projet
 
-Dernière mise à jour : 28 novembre 2026.
+Dernière mise à jour : 29 novembre 2026.
 
 ## Liens
 
@@ -20,13 +20,21 @@ Dernière mise à jour : 28 novembre 2026.
   - **Annonces** entre les manches (« DERNIÈRE MANCHE » plus forte), **fin de partie** : révélation du dernier au premier, podium, 3 badges gwero, récap horizontal de tous les memes avec téléchargement, revanche.
   - **Enregistrement** (`src/shared/record.ts` + `Group.recordGame`) : chaque partie terminée est gardée une fois (tables `games` et `memes`, votants avec mention invité) ; la photo d'un meme légendaire est marquée et n'est jamais purgée. Base des profils et de la galerie du lot 4.
 
-- Lot 3.1 (retours de la première partie), en attente de validation :
+- Lot 3.1 (retours de la première partie), fusionné et en ligne le 29 novembre 2026 (0.3.1) :
   - Pause « Place au vote ! » de 3 s entre la création et le premier meme.
   - Vote : 20 s par meme (au lieu de 15), chaque meme reste au moins 5 s à l'écran ; la note du curseur est enregistrée au fil de l'eau (action `voteDraft`) et compte à la fin du chrono, même sans validation (la note de départ, 11, aussi).
   - Résultats de manche raccourcis : 20 s, ou 30 s si une Fauto est jouable (tous les memes se revoient à la fin).
   - Une seule partie à la fois : « Créer » rejoint la partie en cours si elle existe, l'accueil propose « Rejoindre la partie », plus de code affiché (le lien reste partageable).
   - Éditeur : la photo ne bloque plus le défilement (seules les zones de texte captent le doigt), elle prend au plus 40 % de l'écran, « Valider » reste collé en bas.
   - Fauto : la photo et la cible choisies ne s'effacent plus à chaque mise à jour reçue du serveur (cause du « il faut re-sélectionner et re-valider »).
+- Lot 4 (finition), en attente de validation (0.4.0) :
+  - **Profils** (`/profils`, `/profils/<nom>`) : niveau et barre d'XP des 7 membres, puis fiche détaillée (parties, victoires, moyenne reçue, 22 reçus et donnés, badges gwero, memes légendaires, 6 meilleurs memes téléchargeables). Accès depuis l'accueil : « Mon profil » et « Profils ».
+  - **Galerie légendaire** (`/legendaires`) : memes 100 % de 22, du plus récent au plus ancien, avec auteur, date et votants (mention invité). Membres seulement, comme la photothèque.
+  - Téléchargement identique à l'écran : profils et galerie réutilisent le polaroïd et le rendu canvas de fin de partie.
+  - **Appli installable** : manifeste, icônes, service worker (`public/sw.js` : la coquille et les fichiers construits sont mis en cache), balises iPhone (barre d'état translucide, icône), bouton « Ajouter à l'écran d'accueil » (Android, ordinateur) ou mode d'emploi (iPhone).
+  - Réglages tactiles : pas de zoom au double appui sur les boutons, pas d'agrandissement du texte en paysage.
+  - **Les 11 scénarios du cahier initial** rejoués de bout en bout dans `tests/scenarios.test.ts` (18 tests) : parties à 3 et 7, deux parties simultanées, déconnexion, retour, vote pour soi, meme pas fini, peu de photos, 600 photos, Fauto entre deux manches, classement final. Côté serveur, vérifié en local : une deuxième création renvoie la partie en cours, et un rechargement retrouve sa place.
+  - Cahier : le curseur démarre à 11 et cette note compte si le joueur n'y touche pas ; règles d'XP et de niveaux précisées.
 
 ## Décisions techniques (lots 2 et 3)
 
@@ -37,9 +45,15 @@ Dernière mise à jour : 28 novembre 2026.
 - **Vote anonyme** : le client désigne le meme par sa position dans l'ordre de passage (`{ type: 'vote', index, note }`), jamais par son auteur, qu'il ne connaît pas. Pendant le vote, la liste des joueurs ne marque plus l'auteur comme « fait » (ça le trahissait).
 - Moteur : `heartbeat()`, `phaseStartedAt` dans la vue, compteurs de vote, `fauto.libraryEmpty`.
 
-## Prochaine étape : lot 4 (finition)
+## Décisions techniques (lot 4)
 
-Feuille de route du cahier : étapes 8 (habillage : iPhone, Android, ordinateur, ajout à l'écran d'accueil / PWA), 9 (profils, XP, galerie légendaire — les données sont déjà enregistrées) et 10 (tests complets et documentation).
+- Profils et galerie recalculés à chaque visite à partir de `games.data` (quelques dizaines de parties : négligeable), par le code pur `src/shared/stats.ts`. Pas de table de statistiques à tenir à jour.
+- Le service worker n'intercepte jamais `/api/*` ni `/ws/*` : le serveur reste seul juge de l'état du jeu. Les photos gardent le cache du navigateur (`immutable`).
+- Icônes : `public/icon.svg` est la source ; les PNG ont été rendus avec Chrome sans interface (police Bangers), puis réduits.
+
+## Prochaine étape
+
+- Essayer l'appli installée sur iPhone et Android (critère de l'étape 8).
 
 ## Points d'attention
 
