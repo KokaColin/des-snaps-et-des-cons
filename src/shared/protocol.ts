@@ -5,6 +5,7 @@
 import type { MemberName } from './config';
 import type { Action } from './engine';
 import type { PhotoCategory } from './types';
+import type { MemberProfile, ProfileSummary, ShownMeme } from './stats';
 import type { GameView } from './view';
 
 // ---------------------------------------------------------------------------------------------
@@ -79,6 +80,19 @@ export interface PhotoInfo {
 export interface PhotosResponse {
   photos: PhotoInfo[];
   trashDays: number;
+}
+
+export interface ProfilesResponse {
+  profiles: ProfileSummary[];
+}
+
+export interface ProfileResponse {
+  profile: MemberProfile;
+}
+
+/** Galerie légendaire : memes 100 % de 22, du plus récent au plus ancien. */
+export interface GalleryResponse {
+  memes: ShownMeme[];
 }
 
 /** Partie en cours du groupe (une seule à la fois). */

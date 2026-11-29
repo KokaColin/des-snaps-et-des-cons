@@ -1,4 +1,4 @@
-/** Navigation minimale par l'adresse (History API) : /, /connexion, /rejoindre, /p/CODE, /photos. */
+/** Navigation minimale par l'adresse (History API) : /, /connexion, /rejoindre, /p/CODE, /photos, /profils[/nom], /legendaires. */
 export const route = $state({ path: location.pathname, search: location.search });
 
 export function go(path: string, replace = false): void {

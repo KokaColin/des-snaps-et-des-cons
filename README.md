@@ -14,8 +14,8 @@ Party game multijoueur du Groupe des 7 : chacun reçoit une photo du groupe, la 
 | --- | --- | --- |
 | 1. Fondations | Mise en place, moteur de jeu testé, maquettes | Terminé |
 | 2. Cœur multijoueur | Comptes, photothèque, salon temps réel | Terminé |
-| 3. Jeu complet | Partie jouable de bout en bout, Fauto | Terminé (retours de la 1re partie en validation) |
-| 4. Finition | Habillage, profils, galerie, tests complets, doc | À venir |
+| 3. Jeu complet | Partie jouable de bout en bout, Fauto | Terminé (avec les retours de la 1re partie) |
+| 4. Finition | Habillage (appli installable), profils, XP, galerie légendaire | En validation |
 
 ## Organisation du code
 
@@ -30,15 +30,17 @@ src/
     photos.ts        Tirage des photos (sans doublon, les moins jouées d'abord)
     meme.ts          Format d'un meme (photo + zones de texte)
     record.ts        Ce qu'on garde d'une partie terminée
+    stats.ts         Profils, XP, niveaux et galerie légendaire (à partir des parties enregistrées)
     protocol.ts      Messages échangés entre l'application et le serveur
   server/          Worker Cloudflare et Durable Objects
     index.ts         Routage : /api/rooms, /api/* (vers Group), /ws/:code (vers GameRoom)
-    group.ts         Objet unique : comptes, sessions, photothèque (SQLite)
+    group.ts         Objet unique : comptes, sessions, photothèque, parties, profils (SQLite)
     game-room.ts     Un objet par partie : moteur, WebSocket, chronos (alarmes)
     lib/             Mots de passe, jetons, limitation des tentatives, HTTP
   client/          Application Svelte
-    screens/         Accueil, connexion, rejoindre, salon, photothèque ; game/ : éditeur, vote, résultats, fin
+    screens/         Accueil, connexion, rejoindre, salon, photothèque, profils, galerie ; game/ : éditeur, vote, résultats, fin
     lib/             API, session, temps réel, rendu des memes, compression d'images, export zip
+public/            Icônes, manifeste et service worker de l'appli installable (icon.svg = source des PNG)
 tests/             Tests automatiques du moteur (Vitest)
 docs/              Déploiement et maintenance
 ```

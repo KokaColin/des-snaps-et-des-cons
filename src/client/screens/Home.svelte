@@ -2,6 +2,7 @@
   import type { CurrentRoom } from '../../shared/protocol';
   import Logo from '../components/Logo.svelte';
   import { api } from '../lib/api';
+  import { install, promptInstall } from '../lib/install.svelte';
   import { errorMessage } from '../lib/errors';
   import { go } from '../lib/router.svelte';
   import { logout, session } from '../lib/session.svelte';
@@ -81,6 +82,11 @@
 
       {#if session.member}
         <button class="ghost" onclick={() => go('/photos')}>Photothèque</button>
+        <div class="pair">
+          <button class="ghost" onclick={() => go(`/profils/${session.member}`)}>Mon profil</button>
+          <button class="ghost" onclick={() => go('/profils')}>Profils</button>
+        </div>
+        <button class="ghost" onclick={() => go('/legendaires')}>Galerie légendaire</button>
       {:else}
         <button class="ghost" onclick={() => go('/connexion')}>Je suis du Groupe des 7</button>
       {/if}
@@ -93,6 +99,12 @@
     {/if}
 
     {#if err}<p class="error" role="alert">{err}</p>{/if}
+
+    {#if install.canPrompt}
+      <button class="link" onclick={promptInstall}>Ajouter à l'écran d'accueil</button>
+    {:else if install.iosHint}
+      <p class="hint center">Pour l'avoir comme une appli : Partager, puis « Sur l'écran d'accueil ».</p>
+    {/if}
   {/if}
 </main>
 
@@ -116,6 +128,11 @@
     flex-direction: column;
     gap: 16px;
     margin-top: 8px;
+  }
+  .pair {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 12px;
   }
   .center {
     text-align: center;
