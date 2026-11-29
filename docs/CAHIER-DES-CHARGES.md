@@ -147,4 +147,4 @@ Tout tient sur l'offre gratuite Cloudflare (Workers + Durable Objects SQLite), *
 | 7 | Fauto | 6 | Tous les cas limites rejoués | Fait (lot 3) |
 | 8 | Habillage | 2, 6 | iPhone, Android, ordinateur, ajout à l'écran d'accueil | Fait (lot 4), à essayer sur téléphone |
 | 9 | Profils et galerie | 6 | Stats exactes, téléchargement identique à l'écran | Fait (lot 4) |
-| 10 | Tests complets et doc | 7, 8, 9 | Les 11 scénarios du cahier initial passent | À faire |
+| 10 | Tests complets et doc | 7, 8, 9 | Les 11 scénarios du cahier initial passent | Fait (lot 4, `tests/scenarios.test.ts`) |

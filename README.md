@@ -41,7 +41,7 @@ src/
     screens/         Accueil, connexion, rejoindre, salon, photothèque, profils, galerie ; game/ : éditeur, vote, résultats, fin
     lib/             API, session, temps réel, rendu des memes, compression d'images, export zip
 public/            Icônes, manifeste et service worker de l'appli installable (icon.svg = source des PNG)
-tests/             Tests automatiques du moteur (Vitest)
+tests/             Tests automatiques du moteur (Vitest) ; scenarios.test.ts = les 11 scénarios du cahier initial
 docs/              Déploiement et maintenance
 ```
 

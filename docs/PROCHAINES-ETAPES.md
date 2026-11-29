@@ -33,6 +33,7 @@ Dernière mise à jour : 29 novembre 2026.
   - Téléchargement identique à l'écran : profils et galerie réutilisent le polaroïd et le rendu canvas de fin de partie.
   - **Appli installable** : manifeste, icônes, service worker (`public/sw.js` : la coquille et les fichiers construits sont mis en cache), balises iPhone (barre d'état translucide, icône), bouton « Ajouter à l'écran d'accueil » (Android, ordinateur) ou mode d'emploi (iPhone).
   - Réglages tactiles : pas de zoom au double appui sur les boutons, pas d'agrandissement du texte en paysage.
+  - **Les 11 scénarios du cahier initial** rejoués de bout en bout dans `tests/scenarios.test.ts` (18 tests) : parties à 3 et 7, deux parties simultanées, déconnexion, retour, vote pour soi, meme pas fini, peu de photos, 600 photos, Fauto entre deux manches, classement final. Côté serveur, vérifié en local : une deuxième création renvoie la partie en cours, et un rechargement retrouve sa place.
   - Cahier : le curseur démarre à 11 et cette note compte si le joueur n'y touche pas ; règles d'XP et de niveaux précisées.
 
 ## Décisions techniques (lots 2 et 3)
@@ -53,7 +54,6 @@ Dernière mise à jour : 29 novembre 2026.
 ## Prochaine étape
 
 - Essayer l'appli installée sur iPhone et Android (critère de l'étape 8).
-- Étape 10 (tests complets et doc) : la liste des « 11 scénarios du cahier initial » n'est pas dans le dépôt ; à récupérer auprès du mainteneur pour les rejouer un par un.
 
 ## Points d'attention
 
