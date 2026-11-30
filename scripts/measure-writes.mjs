@@ -32,6 +32,8 @@ async function writesOf(code) {
 }
 
 function delta(before, after) {
+  // Le compteur vit en mémoire : si l'objet a redémarré entre les deux lectures, la mesure est faussée.
+  if (before?.since !== after?.since) return { erreur: 'objet redémarré pendant la mesure (compteur remis à zéro) : relancer ce scénario' };
   const out = {};
   for (const k of ['draft', 'phase', 'presence', 'alarm', 'other']) out[k] = (after?.[k] ?? 0) - (before?.[k] ?? 0);
   out.total = Object.values(out).reduce((a, b) => a + b, 0);

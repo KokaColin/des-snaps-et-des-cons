@@ -26,7 +26,7 @@ export default {
     const path = url.pathname;
 
     if (path === '/api/health') {
-      return json({ ok: true, game: 'Des Snaps et des Cons', version: '0.4.1' });
+      return json({ ok: true, game: 'Des Snaps et des Cons', version: '0.4.2' });
     }
 
     if (path.startsWith('/ws/')) {
