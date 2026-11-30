@@ -42,6 +42,7 @@ src/
     lib/             API, session, temps réel, rendu des memes, compression d'images, export zip
 public/            Icônes, manifeste et service worker de l'appli installable (icon.svg = source des PNG)
 tests/             Tests automatiques du moteur (Vitest) ; scenarios.test.ts = les 11 scénarios du cahier initial
+scripts/           bots.mjs : joueurs simulés pour jouer une partie complète en local
 docs/              Déploiement et maintenance
 ```
 

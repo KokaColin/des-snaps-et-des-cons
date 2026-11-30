@@ -9,3 +9,10 @@
 - Gratuité stricte : offre gratuite Cloudflare uniquement (Workers, Durable Objects SQLite). Pas de R2, pas de service payant.
 - Avant de travailler : lire `docs/PROCHAINES-ETAPES.md`, puis `docs/CAHIER-DES-CHARGES.md` (règles qui font foi) et `docs/DIRECTION-ARTISTIQUE.md` pour toute interface.
 - Une pull request par lot, validée par le mainteneur.
+
+## Méthode de travail (outils Claude)
+
+- Reprise : `docs/PROCHAINES-ETAPES.md` reste la référence. Claude-Mem ne connaît le projet que depuis le 30 novembre 2026 ; avant, tout est dans `docs/` et l'historique Git.
+- Napkin : `.claude/napkin.md` (local, non versionné) pour les pièges propres à ce dépôt.
+- Interface : `docs/DIRECTION-ARTISTIQUE.md` fait foi (fanzine + graffiti punk validé). Les références de design ne servent qu'à l'ergonomie ou à un nouvel écran, jamais à remplacer la direction artistique.
+- Retours de partie : un lot « X.Y » par série de retours (branche, correctifs + tests, partie simulée avec `scripts/bots.mjs`, PR, fusion sur accord, contrôle de `/api/health` en ligne).
