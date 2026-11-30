@@ -22,10 +22,12 @@ import type { GameState, PlayerId } from '../shared/types';
 import { viewFor } from '../shared/view';
 import { groupStub, type Env } from './env';
 import { randomToken, sha256Hex } from './lib/crypto';
-import { changeBetween, emptyCounts, kindOf, snapshot, type Snapshot, type WriteKind } from './lib/persistence';
+import { changeBetween, emptyCounts, FLUSH_DRAFTS_MS, kindOf, snapshot, type Snapshot, type WriteKind } from './lib/persistence';
 
 /** Partie supprimée après 2 h sans aucune action ni connexion. */
 const EXPIRE_AFTER_MS = 2 * 3600_000;
+/** L'heure de la dernière activité est réécrite au plus une fois par minute (voir `saveMeta`). */
+const META_ACTIVITY_EVERY_MS = 60_000;
 /** Contrôle de présence tant que des téléphones sont connectés. */
 const PRESENCE_EVERY_MS = 3_000;
 /** Connexion muette (ni ping ni message) au-delà de ce délai : fermée, le joueur passe déconnecté. */
@@ -85,6 +87,14 @@ export class GameRoom extends DurableObject<Env> {
   /** Compteur d'écritures depuis le démarrage de l'objet (voir `RoomInfo.writes`). */
   private writes = emptyCounts();
   private countingSince = Date.now();
+  /** Brouillons reçus mais pas encore écrits : instant du premier (écriture au plus tard 3 s après). */
+  private dirtySince: number | null = null;
+  /** Dernier état diffusé aux joueurs (indépendant de ce qui est écrit en base). */
+  private lastBroadcast = '';
+  /** Alarme déjà programmée (null : inconnue ou déclenchée). */
+  private alarmAt: number | null = null;
+  /** `meta` telle qu'écrite en base : contenu (hors activité) et instant d'activité écrit. */
+  private savedMeta = { sig: '', activity: 0 };
   /** Joueurs absents lors de la dernière diffusion. */
   private lastAbsent = '';
   /** Joueurs partis d'eux-mêmes (pour leur dire « left » plutôt que « kicked »). */
@@ -230,7 +240,7 @@ export class GameRoom extends DurableObject<Env> {
     if (!result.ok) return { ok: false, reason: 'join_refused', error: result.error };
     if (!this.meta.opened) {
       this.meta.opened = true;
-      this.write('other', 'INSERT OR REPLACE INTO room (key, value) VALUES (?, ?)', 'meta', JSON.stringify(this.meta));
+      this.saveMeta('other');
     }
     return { ok: true, playerId: id, token: await this.issueToken(id) };
   }
@@ -289,6 +299,7 @@ export class GameRoom extends DurableObject<Env> {
   }
 
   override async alarm(): Promise<void> {
+    this.alarmAt = null; // celle-ci vient de se déclencher
     if (!this.meta || !this.state) return;
     const now = Date.now();
     if (now >= this.meta.lastActivityAt + EXPIRE_AFTER_MS) {
@@ -381,17 +392,31 @@ export class GameRoom extends DurableObject<Env> {
     if (!this.state) return;
     tick(this.state, now);
     this.dropRemovedPlayers();
-    const forceBroadcast = force;
+    // Les signes de vie ne sont plus écrits à eux seuls : on les recalcule depuis les connexions
+    // ouvertes avant toute diffusion (sinon, après un réveil, un joueur paraîtrait « absent »).
+    this.refreshHeartbeats();
 
+    // Essentiel (phase, validations, votes, connexions…) : écrit tout de suite. Brouillons : écrits
+    // au plus tard FLUSH_DRAFTS_MS après le premier non écrit (l'alarme y veille). Signes de vie
+    // seuls : rien. Chaque écriture contient l'état complet le plus récent, jamais une version
+    // ancienne.
     const snap = snapshot(this.state);
     const change = changeBetween(this.saved, snap);
-    const changed = change !== 'none';
     const phaseBefore = this.saved?.phase;
-    if (changed) this.persist(kindOf(this.saved, snap, change, presence), snap);
+    if (change === 'core') {
+      this.persist(kindOf(this.saved, snap, change, presence), snap);
+    } else if (change === 'drafts') {
+      this.dirtySince ??= now;
+      if (now >= this.dirtySince + FLUSH_DRAFTS_MS) this.persist('draft', snap);
+    }
     if (phaseBefore !== snap.phase && (this.state.phase === 'final' || this.state.phase === 'aborted')) {
       this.logWrites(this.state.phase);
     }
-    if (changed || forceBroadcast || this.absentSignature(now) !== this.lastAbsent) this.broadcast(now);
+    // Diffusion : exactement comme avant (tout changement, y compris brouillons et signes de vie).
+    if (snap.full !== this.lastBroadcast || force || this.absentSignature(now) !== this.lastAbsent) {
+      this.lastBroadcast = snap.full;
+      this.broadcast(now);
+    }
 
     // Photos distribuées : on met à jour la photothèque (priorité aux moins jouées).
     const newlyUsed = this.state.usedPhotoIds.slice(usedBefore);
@@ -431,7 +456,7 @@ export class GameRoom extends DurableObject<Env> {
         }
       }
     }
-    if (changed) this.write('other', 'INSERT OR REPLACE INTO room (key, value) VALUES (?, ?)', 'meta', JSON.stringify(meta));
+    if (changed) this.saveMeta('other');
   }
 
   private broadcast(now: number): void {
@@ -477,8 +502,25 @@ export class GameRoom extends DurableObject<Env> {
     const wake = nextWakeAt(this.state);
     if (wake !== null) candidates.push(wake);
     if (this.openSockets().length > 0) candidates.push(now + PRESENCE_EVERY_MS);
-    await this.ctx.storage.setAlarm(Math.max(now + 10, Math.min(...candidates)));
+    if (this.dirtySince !== null) candidates.push(this.dirtySince + FLUSH_DRAFTS_MS);
+    const at = Math.max(now + 10, Math.min(...candidates));
+    // Une alarme déjà prévue plus tôt suffit : en se déclenchant, elle recalcule la suivante.
+    // (Avant, l'alarme était reprogrammée à chaque message : une écriture à chaque fois.)
+    if (this.alarmAt !== null && this.alarmAt > now && this.alarmAt <= at) return;
+    await this.ctx.storage.setAlarm(at);
+    this.alarmAt = at;
     this.writes.alarm += 1;
+  }
+
+  /** Signes de vie d'après les connexions ouvertes (pings et derniers messages). */
+  private refreshHeartbeats(): void {
+    if (!this.state) return;
+    for (const ws of this.openSockets()) {
+      const att = ws.deserializeAttachment() as Attachment | null;
+      if (!att?.playerId || !findPlayer(this.state, att.playerId)) continue;
+      const ping = this.ctx.getWebSocketAutoResponseTimestamp(ws)?.getTime() ?? 0;
+      heartbeat(this.state, att.playerId, Math.max(ping, att.lastMessageAt));
+    }
   }
 
   private async refreshLibrary(): Promise<void> {
@@ -510,6 +552,10 @@ export class GameRoom extends DurableObject<Env> {
     this.state = null;
     this.saved = null;
     this.lastAbsent = '';
+    this.lastBroadcast = '';
+    this.dirtySince = null;
+    this.alarmAt = null;
+    this.savedMeta = { sig: '', activity: 0 };
     this.ensureTables();
   }
 
@@ -517,7 +563,7 @@ export class GameRoom extends DurableObject<Env> {
   private touch(now: number): void {
     if (!this.meta) return;
     this.meta.lastActivityAt = now;
-    this.write('other', 'INSERT OR REPLACE INTO room (key, value) VALUES (?, ?)', 'meta', JSON.stringify(this.meta));
+    this.saveMeta('other');
   }
 
   private isLive(now: number): boolean {
@@ -555,13 +601,31 @@ export class GameRoom extends DurableObject<Env> {
       if (row.key === 'state') this.state = JSON.parse(String(row.value)) as GameState;
     }
     this.saved = this.state ? snapshot(this.state) : null;
+    this.savedMeta = this.meta
+      ? { sig: JSON.stringify({ ...this.meta, lastActivityAt: 0 }), activity: this.meta.lastActivityAt }
+      : { sig: '', activity: 0 };
   }
 
   private persist(kind: WriteKind, snap = this.state ? snapshot(this.state) : null): void {
     if (!this.meta || !this.state || !snap) return;
-    this.write(kind, 'INSERT OR REPLACE INTO room (key, value) VALUES (?, ?)', 'meta', JSON.stringify(this.meta));
+    this.saveMeta(kind);
     this.write(kind, 'INSERT OR REPLACE INTO room (key, value) VALUES (?, ?)', 'state', snap.full);
     this.saved = snap;
+    this.dirtySince = null;
+  }
+
+  /**
+   * `meta` n'est écrite que si elle a vraiment changé. Seule exception : l'heure de la dernière
+   * activité (expiration après 2 h), réécrite au plus une fois par minute. Après un redémarrage,
+   * une partie inactive peut donc expirer jusqu'à une minute plus tôt ; aucune donnée de jeu n'en dépend.
+   */
+  private saveMeta(kind: WriteKind): void {
+    if (!this.meta) return;
+    const sig = JSON.stringify({ ...this.meta, lastActivityAt: 0 });
+    const stale = this.meta.lastActivityAt - this.savedMeta.activity >= META_ACTIVITY_EVERY_MS;
+    if (sig === this.savedMeta.sig && !stale) return;
+    this.write(kind, 'INSERT OR REPLACE INTO room (key, value) VALUES (?, ?)', 'meta', JSON.stringify(this.meta));
+    this.savedMeta = { sig, activity: this.meta.lastActivityAt };
   }
 
   /** Écriture en base, comptée dans sa catégorie (lignes réellement écrites selon SQLite). */

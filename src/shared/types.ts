@@ -81,6 +81,10 @@ export interface RoundState {
    * du meme se termine avant la validation. Absent des parties commencées avant ce champ.
    */
   voteDrafts?: Record<PlayerId, Record<PlayerId, number>>;
+  /** Version de chaque brouillon de texte et appareil qui l'a écrit (voir `acceptVersion`). */
+  draftRevs?: Record<PlayerId, { rev: number; device: string }>;
+  /** Idem pour les notes du curseur : voteDraftRevs[auteur][votant]. */
+  voteDraftRevs?: Record<PlayerId, Record<PlayerId, { rev: number; device: string }>>;
   results: RoundResults | null;
 }
 

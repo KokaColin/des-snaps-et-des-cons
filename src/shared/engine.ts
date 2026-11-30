@@ -25,7 +25,12 @@ export type Action =
   | { type: 'ready'; ready: boolean }
   | { type: 'kick'; playerId: PlayerId }
   | { type: 'start' }
-  | { type: 'draft'; layers: unknown }
+  /**
+   * Brouillon de texte. `base` : dernière version du serveur vue par l'appareil ; `device` : appareil
+   * qui écrit. Un brouillon d'un autre appareil basé sur une version dépassée est ignoré (il
+   * n'écrase jamais un texte plus récent). Sans ces champs (ancienne appli) : accepté comme avant.
+   */
+  | { type: 'draft'; layers: unknown; base?: number; device?: string }
   | { type: 'submit'; layers: unknown }
   | { type: 'reroll' }
   /**
@@ -34,7 +39,7 @@ export type Action =
    */
   | { type: 'vote'; index: number; note: number }
   /** Note affichée sur le curseur, pas encore validée : envoyée d'office à la fin du chrono. */
-  | { type: 'voteDraft'; index: number; note: number }
+  | { type: 'voteDraft'; index: number; note: number; base?: number; device?: string }
   | ({ type: 'gadget' } & GadgetAction)
   | { type: 'rematch' };
 
@@ -219,6 +224,11 @@ export function dispatch(state: GameState, playerId: PlayerId, action: Action, n
       if (round.submitted[playerId]) return fail('already_submitted');
       const layers = sanitizeLayers(action.layers, state.config);
       if (!layers) return fail('invalid_meme');
+      if (action.type === 'draft') {
+        const revs = (round.draftRevs ??= {});
+        const same = JSON.stringify(round.drafts[playerId]) === JSON.stringify(layers);
+        if (same || !acceptVersion(revs, playerId, action.base, action.device)) return OK;
+      }
       round.drafts[playerId] = layers;
       if (action.type === 'submit') {
         round.submitted[playerId] = true;
@@ -234,7 +244,7 @@ export function dispatch(state: GameState, playerId: PlayerId, action: Action, n
       return vote(state, playerId, action.index, action.note, now);
 
     case 'voteDraft':
-      return voteDraft(state, playerId, action.index, action.note);
+      return voteDraft(state, playerId, action.index, action.note, action.base, action.device);
 
     case 'gadget': {
       const { gadget, ...rest } = action;
@@ -313,7 +323,7 @@ function vote(state: GameState, voterId: PlayerId, index: number, note: number, 
 }
 
 /** Note du curseur pas encore validée : gardée pour être comptée à la fin du chrono du meme. */
-function voteDraft(state: GameState, voterId: PlayerId, index: number, note: number): Result {
+function voteDraft(state: GameState, voterId: PlayerId, index: number, note: number, base?: number, device?: string): Result {
   if (state.phase !== 'vote') return fail('wrong_phase');
   const round = currentRound(state);
   const authorId = round.voteOrder[round.voteCursor];
@@ -322,8 +332,31 @@ function voteDraft(state: GameState, voterId: PlayerId, index: number, note: num
   if (!Number.isInteger(note) || note < 0 || note > state.config.maxNote) return fail('invalid_note');
   // Note validée entre-temps (le curseur est parti juste après la validation) : on l'ignore.
   if (round.votes[authorId]?.[voterId] !== undefined) return OK;
-  ((round.voteDrafts ??= {})[authorId] ??= {})[voterId] = note;
+  const drafts = ((round.voteDrafts ??= {})[authorId] ??= {});
+  if (drafts[voterId] === note) return OK;
+  if (!acceptVersion(((round.voteDraftRevs ??= {})[authorId] ??= {}), voterId, base, device)) return OK;
+  drafts[voterId] = note;
   return OK;
+}
+
+/**
+ * Brouillons écrits depuis plusieurs appareils (ordinateur puis téléphone, retour après une
+ * coupure) : un envoi est accepté s'il vient du même appareil que la dernière version (ses envois
+ * arrivent dans l'ordre) ou s'il a vu cette dernière version. Sinon il est plus ancien : ignoré.
+ * Accepté : la version augmente. Sans version ni appareil (ancienne appli) : accepté.
+ */
+function acceptVersion(
+  revs: Record<PlayerId, { rev: number; device: string }>,
+  playerId: PlayerId,
+  base: unknown,
+  device: unknown,
+): boolean {
+  const current = revs[playerId];
+  const dev = typeof device === 'string' ? device.slice(0, 40) : '';
+  const known = typeof base === 'number' && Number.isInteger(base) ? base : null;
+  if (current && dev && known !== null && dev !== current.device && known < current.rev) return false;
+  revs[playerId] = { rev: (current?.rev ?? 0) + 1, device: dev };
+  return true;
 }
 
 /**

@@ -20,7 +20,7 @@ export const WRITE_KINDS: readonly WriteKind[] = ['draft', 'phase', 'presence', 
 export type WriteCounts = Record<WriteKind, number>;
 export const emptyCounts = (): WriteCounts => ({ draft: 0, phase: 0, presence: 0, alarm: 0, other: 0 });
 
-const VOLATILE_KEYS = new Set(['lastSeenAt', 'drafts', 'voteDrafts', 'draftRevs']);
+const VOLATILE_KEYS = new Set(['lastSeenAt', 'drafts', 'voteDrafts', 'draftRevs', 'voteDraftRevs']);
 
 export interface Snapshot {
   /** État complet, tel qu'il est écrit en base. */
@@ -37,7 +37,7 @@ export function snapshot(state: GameState): Snapshot {
   return {
     full: JSON.stringify(state),
     core: JSON.stringify(state, (key, value) => (VOLATILE_KEYS.has(key) ? undefined : value)),
-    drafts: JSON.stringify(state.rounds.map((r) => [r.drafts, r.voteDrafts ?? null])),
+    drafts: JSON.stringify(state.rounds.map((r) => [r.drafts, r.voteDrafts, r.draftRevs, r.voteDraftRevs])),
     phase: `${state.phase}:${state.round}`,
   };
 }

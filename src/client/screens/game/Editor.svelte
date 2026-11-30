@@ -7,6 +7,7 @@
   import MemeCanvas from '../../components/MemeCanvas.svelte';
   import { errorMessage } from '../../lib/errors';
   import { TEXT_COLOR_HEX, TEXT_COLOR_LABEL, vibrate } from '../../lib/meme-render';
+  import { DEVICE_ID, serverDraftWins } from '../../lib/draft-sync';
   import type { Room } from '../../lib/room.svelte';
 
   let { room, view }: { room: Room; view: GameView } = $props();
@@ -30,15 +31,47 @@
   const sender = $derived(assignment.imposedBy ? view.players.find((p) => p.id === assignment.imposedBy)?.name : null);
 
   // Brouillon envoyé au serveur au fil de l'eau : à la fin du chrono, le meme part tel quel.
-  let first = true;
+  // Chaque envoi dit quelle version du serveur on a vue et depuis quel appareil : un vieux texte
+  // (autre appareil, retour de coupure) n'écrase jamais un texte plus récent.
+  let seenRev = untrack(() => view.creation?.draftRev ?? 0);
+  let lastSent = untrack(() => JSON.stringify(layers));
+
+  function sendDraft(force = false) {
+    const snapshot = JSON.stringify(layers);
+    if (!force && snapshot === lastSent) return;
+    lastSent = snapshot;
+    room.send({ type: 'draft', layers: JSON.parse(snapshot), base: seenRev, device: DEVICE_ID });
+  }
+
+  // Version plus récente écrite depuis un autre appareil : on l'affiche à la place.
+  $effect(() => {
+    const c = view.creation;
+    if (!c) return;
+    untrack(() => {
+      if (serverDraftWins(seenRev, c.draftRev, c.draftDevice, DEVICE_ID) && c.draft && !c.submitted) {
+        layers = $state.snapshot(c.draft) as TextLayer[];
+        lastSent = JSON.stringify(layers);
+      }
+      if (c.draftRev > seenRev) seenRev = c.draftRev;
+    });
+  });
+
   $effect(() => {
     const snapshot = JSON.stringify(layers);
-    if (first) {
-      first = false;
-      return;
-    }
-    const timer = setTimeout(() => room.send({ type: 'draft', layers: JSON.parse(snapshot) }), 600);
+    if (snapshot === lastSent) return;
+    const timer = setTimeout(() => sendDraft(), 600);
     return () => clearTimeout(timer);
+  });
+
+  // Reconnexion : ce qui a été écrit pendant la coupure n'est jamais parti, on le renvoie.
+  let connections = untrack(() => room.connections);
+  $effect(() => {
+    const n = room.connections;
+    if (n === connections) return;
+    connections = n;
+    untrack(() => {
+      if (!view.creation?.submitted) sendDraft(true);
+    });
   });
 
   function update(patch: Partial<TextLayer>) {
