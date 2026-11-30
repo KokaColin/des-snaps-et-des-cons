@@ -132,6 +132,8 @@ describe('Vote', () => {
     expectOk(act(s, voter, { type: 'vote', index: 0, note: 12 }));
     expect(act(s, voter, { type: 'vote', index: 0, note: 22 })).toEqual({ ok: false, error: 'already_voted' });
     expect(currentRound(s).votes[author]?.[voter]).toBe(12);
+    // Même note renvoyée (double appui) : sans effet et sans erreur.
+    expectOk(act(s, voter, { type: 'vote', index: 0, note: 12 }));
   });
 
   it('note entière de 0 à 22 uniquement', () => {
@@ -200,7 +202,7 @@ describe('Rythme du vote (retours de la première partie)', () => {
     expect(s.phase).toBe('prevote');
     tick(s, s.deadline!);
     expect(s.phase).toBe('vote');
-    expect(s.deadline! - s.phaseStartedAt).toBe(20_000);
+    expect(s.deadline! - s.phaseStartedAt).toBe(25_000);
   });
 
   it('la note laissée sur le curseur compte à la fin du chrono, même sans validation', () => {
@@ -226,7 +228,8 @@ describe('Rythme du vote (retours de la première partie)', () => {
     const a = ids(s).find((id) => id !== author)!;
     expectOk(act(s, a, { type: 'voteDraft', index: 0, note: 3 }));
     expectOk(act(s, a, { type: 'vote', index: 0, note: 21 }));
-    expect(act(s, a, { type: 'voteDraft', index: 0, note: 4 })).toEqual({ ok: false, error: 'already_voted' });
+    // La note du curseur arrivée juste après la validation est ignorée, sans erreur.
+    expectOk(act(s, a, { type: 'voteDraft', index: 0, note: 4 }));
     tick(s, s.deadline!);
     expect(round.votes[author]?.[a]).toBe(21);
   });

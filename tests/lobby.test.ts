@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { addPlayer, createGame, dispatch, setConnection, setLibrary, startBlockers } from '../src/shared/engine';
-import { library, lobby, T0 } from './helpers';
+import { MEMBER_NAMES } from '../src/shared/config';
+import { addPlayer, createGame, dispatch, nextWakeAt, reopenLobby, setConnection, setLibrary, startBlockers, tick } from '../src/shared/engine';
+import { library, lobby, nextRound, playRound, started, T0 } from './helpers';
 
 const fresh = () => createGame({ code: 'ABCDE', now: T0, seed: 1 });
 
@@ -115,5 +116,78 @@ describe('Salon : lancement', () => {
     expect(s.hostId).toBe('m1');
     setConnection(s, 'm0', true, T0);
     expect(s.hostId).toBe('m1'); // il ne le récupère pas
+  });
+});
+
+describe('Salon : places libérées et réouverture (retours après le lot 4)', () => {
+  it('un joueur déconnecté depuis 30 s libère sa place et ne bloque plus le lancement', () => {
+    const s = lobby(4);
+    expect(setConnection(s, 'm3', false, T0).ok).toBe(true);
+    expect(startBlockers(s)).toContain('players_absent');
+    tick(s, T0 + s.config.lobbyDropAfterMs - 1);
+    expect(s.players.map((p) => p.id)).toContain('m3');
+    expect(nextWakeAt(s)).toBe(T0 + s.config.lobbyDropAfterMs);
+    tick(s, T0 + s.config.lobbyDropAfterMs);
+    expect(s.players.map((p) => p.id)).toEqual(['m0', 'm1', 'm2']);
+    expect(startBlockers(s)).toEqual([]);
+  });
+
+  it('revenu à temps : il garde sa place', () => {
+    const s = lobby(3);
+    setConnection(s, 'm2', false, T0);
+    setConnection(s, 'm2', true, T0 + 10_000);
+    tick(s, T0 + 60_000);
+    expect(s.players).toHaveLength(3);
+  });
+
+  it('l’organisateur parti trop longtemps : un autre membre prend la main', () => {
+    const s = lobby(3);
+    setConnection(s, 'm0', false, T0);
+    tick(s, T0 + s.config.lobbyDropAfterMs);
+    expect(s.players.map((p) => p.id)).toEqual(['m1', 'm2']);
+    expect(s.hostId).toBe('m1');
+  });
+
+  it('après une revanche, ceux partis ailleurs (photothèque, accueil) ne bloquent pas le salon', () => {
+    const s = started(4);
+    for (let r = 0; r < 3; r++) {
+      playRound(s, () => 12);
+      nextRound(s);
+    }
+    expect(s.phase).toBe('final');
+    const t = s.phaseStartedAt;
+    setConnection(s, 'm2', false, t);
+    setConnection(s, 'm3', false, t);
+    expect(dispatch(s, 'm0', { type: 'rematch' }, t + 40_000).ok).toBe(true);
+    tick(s, t + 40_000);
+    expect(s.players.map((p) => p.id)).toEqual(['m0', 'm1']);
+    // Ils reviennent depuis l'accueil comme nouveaux arrivants.
+    expect(addPlayer(s, { id: 'retour', kind: 'member', member: MEMBER_NAMES[2]! }, t + 41_000).ok).toBe(true);
+  });
+
+  it('« Créer une partie » après une partie finie rouvre le même salon', () => {
+    const s = started(3);
+    expect(reopenLobby(s, T0).ok).toBe(false); // partie en cours : intouchable
+    for (let r = 0; r < 3; r++) {
+      playRound(s, () => 12);
+      nextRound(s);
+    }
+    expect(reopenLobby(s, s.phaseStartedAt + 1).ok).toBe(true);
+    expect(s.phase).toBe('lobby');
+    expect(s.rounds).toEqual([]);
+    expect(s.players).toHaveLength(3);
+  });
+});
+
+describe('Salon : organisateur absent', () => {
+  it('tout le monde était parti : le premier qui revient devient l’organisateur', () => {
+    const s = lobby(3);
+    for (const id of ['m0', 'm1', 'm2']) setConnection(s, id, false, T0);
+    expect(s.hostId).toBe('m0');
+    setConnection(s, 'm2', true, T0 + 1000);
+    expect(s.hostId).toBe('m2');
+    // L'ancien organisateur revient : il ne reprend pas la main.
+    setConnection(s, 'm0', true, T0 + 2000);
+    expect(s.hostId).toBe('m2');
   });
 });

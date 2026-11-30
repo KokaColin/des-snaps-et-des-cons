@@ -160,6 +160,17 @@ export class Group extends DurableObject<Env> {
     this.sql.exec("INSERT OR REPLACE INTO settings (key, value) VALUES ('current_room', ?)", code);
   }
 
+  /**
+   * Devient la partie en cours seulement si personne n'en a créé une autre entre-temps
+   * (deux membres qui appuient sur « Créer » au même moment). Renvoie le code retenu.
+   */
+  async claimCurrentRoom(expected: string | null, code: string): Promise<string> {
+    const current = await this.currentRoom();
+    if (current !== expected && current !== null) return current;
+    await this.setCurrentRoom(code);
+    return code;
+  }
+
   /** Photothèque active (hors corbeille), telle que le moteur la consomme. */
   async library(): Promise<LibrarySnapshot> {
     const snapshot: LibrarySnapshot = { iconic: [], fauto: [] };

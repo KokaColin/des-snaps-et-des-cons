@@ -67,6 +67,9 @@ export function voteAll(state: GameState, noteFor: (voter: string, author: strin
       const note = noteFor(voter, author);
       if (note !== null) expectOk(act(state, voter, { type: 'vote', index: cursor, note }));
     }
+    // Passage anticipé (tout le monde a noté, au bout de 5 s), sinon fin du chrono du meme.
+    // Jamais au-delà : sauter trop loin ferait aussi passer les résultats de la manche.
+    if (state.phase === 'vote' && round.voteCursor === cursor) tick(state, state.phaseStartedAt + state.config.voteMinMs);
     if (state.phase === 'vote' && round.voteCursor === cursor) tick(state, state.deadline!);
   }
 }

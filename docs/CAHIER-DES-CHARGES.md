@@ -1,6 +1,6 @@
 # Des Snaps et des Cons — Cahier des charges V1
 
-Version de référence : 28 novembre 2026, retours de la première partie intégrés (pause avant le vote, vote 20 s avec note du curseur envoyée d'office, résultats raccourcis, une seule partie à la fois). Document de travail complet (avec schémas) : https://claude.ai/artifact/11ExaHKnnMkttWKS2wzGjK
+Version de référence : 30 novembre 2026, retours des premières parties intégrés (pause avant le vote, vote 25 s avec note du curseur envoyée d'office, résultats raccourcis, une seule partie à la fois dans un salon unique). Document de travail complet (avec schémas) : https://claude.ai/artifact/11ExaHKnnMkttWKS2wzGjK
 
 Toutes les décisions ci-dessous ont été validées par le mainteneur. En cas de doute, ce fichier fait foi ; toute modification de règle passe par une mise à jour de ce fichier **et** des tests (`tests/`).
 
@@ -38,7 +38,7 @@ Une partie = 3 manches ; le gagnant est celui qui cumule le plus de points (66 a
 1. **Attribution** : chaque joueur reçoit une photo iconique au hasard (ou sa Fauto imposée). Jamais deux fois la même photo dans une manche ; les photos les moins récemment jouées passent en priorité.
 2. **Création (90 s)** : le joueur légende sa photo. Il peut changer d'image une fois, sauf si c'est une Fauto. Les autres voient qu'il a validé, jamais le contenu. À la fin du chrono, le meme part tel quel (image seule s'il est vide).
 3. **Place au vote (3 s)** : courte pause pour que tout le monde arrive en même temps sur le premier meme.
-4. **Vote (20 s par meme)** : les memes défilent un par un pour tout le monde, sans nom d'auteur. Chacun note de 0 à 22. Sur son propre meme : « c'est le tien », pas de vote. Une note validée est définitive. Le curseur démarre à 11. Si le chrono se termine avant la validation, **la note affichée sur le curseur est envoyée d'office** (11 si le joueur n'y a pas touché). Passage anticipé au meme suivant dès que tous les votants connectés ont noté, mais chaque meme reste affiché au moins 5 s.
+4. **Vote (25 s par meme)** : les memes défilent un par un pour tout le monde, sans nom d'auteur. Chacun note de 0 à 22. Sur son propre meme : « c'est le tien », pas de vote. Une note validée est définitive (la renvoyer à l'identique, par un double appui, est sans effet). Le curseur démarre à 11. Si le chrono se termine avant la validation, **la note affichée sur le curseur est envoyée d'office** (11 si le joueur n'y a pas touché). Passage anticipé au meme suivant dès que tous les votants connectés ont noté, mais chaque meme reste affiché au moins 5 s.
 5. **Résultats rapides (20 s, ou 30 s si une Fauto reste jouable ; tous les memes se revoient à la fin)** : chaque meme revient avec son score, son auteur et la note de chaque votant ; les 22 sont tamponnés. Aucun total cumulé avant la fin (suspense). En manches 1 et 2, c'est aussi la fenêtre de la Fauto.
 6. Court chargement (pas d'entracte), puis manche suivante. La manche 3 est annoncée « dernière manche » avec une mise en scène plus forte.
 
@@ -110,7 +110,9 @@ Salon → [Attribution → Création → Place au vote → Vote → Résultats �
 
 - Jeton de joueur par appareil : retour automatique au bon écran avec le bon chrono.
 - « Absent » après 5 s sans signe de vie ; place réservée toute la partie ; les chronos continuent.
-- Organisateur déconnecté : rôle transmis au plus ancien joueur connecté (membre de préférence).
+- Organisateur déconnecté : rôle transmis au plus ancien joueur connecté (membre de préférence). Si tout le monde était parti, le premier qui revient prend la main.
+- Salon : un joueur déconnecté depuis 30 s libère sa place (il revient comme un nouvel arrivant, depuis l'accueil ou le lien). Un absent ne bloque donc jamais longtemps le lancement, y compris après une revanche.
+- Un seul salon pour le groupe : « Créer une partie » rejoint la partie en cours, ou rouvre le salon de la partie terminée (comme une revanche) ; un nouveau salon n'est créé que si l'ancien a expiré ou a été arrêté. Un salon vidé peut être rouvert par n'importe quel membre.
 - Partie vidée (< 2 connectés pendant 60 s) : arrêtée, non comptée.
 - Personne ne rejoint une partie lancée, sauf reconnexion.
 - Serveur seul arbitre ; aucun meme ni auteur envoyé avant la phase prévue ; votes validés côté serveur ; une seule partie à la fois (identifiant interne de 5 lettres, non affiché) ; partie expirée après 2 h d'inactivité ; limitation des tentatives de connexion.

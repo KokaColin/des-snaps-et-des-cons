@@ -21,15 +21,18 @@
 
   // La note du curseur est enregistrée au fil de l'eau (y compris celle de départ) :
   // si le chrono se termine avant la validation, c'est elle qui compte.
+  let draftTimer: ReturnType<typeof setTimeout> | undefined;
   $effect(() => {
     const value = note;
-    if (vote.isMine || vote.myNote !== null) return;
-    const timer = setTimeout(() => room.send({ type: 'voteDraft', index: vote.index, note: value }), 250);
-    return () => clearTimeout(timer);
+    if (vote.isMine || vote.myNote !== null || sending) return;
+    draftTimer = setTimeout(() => room.send({ type: 'voteDraft', index: vote.index, note: value }), 250);
+    return () => clearTimeout(draftTimer);
   });
 
   function send() {
     vibrate();
+    // La note du curseur en attente ne doit pas partir après la validation.
+    clearTimeout(draftTimer);
     sending = true;
     room.send({ type: 'vote', index: vote.index, note });
     setTimeout(() => (sending = false), 3000);

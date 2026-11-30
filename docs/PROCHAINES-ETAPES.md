@@ -1,6 +1,6 @@
 # Où on en est — reprise du projet
 
-Dernière mise à jour : 29 novembre 2026.
+Dernière mise à jour : 30 novembre 2026.
 
 ## Liens
 
@@ -27,7 +27,7 @@ Dernière mise à jour : 29 novembre 2026.
   - Une seule partie à la fois : « Créer » rejoint la partie en cours si elle existe, l'accueil propose « Rejoindre la partie », plus de code affiché (le lien reste partageable).
   - Éditeur : la photo ne bloque plus le défilement (seules les zones de texte captent le doigt), elle prend au plus 40 % de l'écran, « Valider » reste collé en bas.
   - Fauto : la photo et la cible choisies ne s'effacent plus à chaque mise à jour reçue du serveur (cause du « il faut re-sélectionner et re-valider »).
-- Lot 4 (finition), en attente de validation (0.4.0) :
+- Lot 4 (finition), fusionné et en ligne le 29 novembre 2026 (0.4.0), installation validée sur iPhone :
   - **Profils** (`/profils`, `/profils/<nom>`) : niveau et barre d'XP des 7 membres, puis fiche détaillée (parties, victoires, moyenne reçue, 22 reçus et donnés, badges gwero, memes légendaires, 6 meilleurs memes téléchargeables). Accès depuis l'accueil : « Mon profil » et « Profils ».
   - **Galerie légendaire** (`/legendaires`) : memes 100 % de 22, du plus récent au plus ancien, avec auteur, date et votants (mention invité). Membres seulement, comme la photothèque.
   - Téléchargement identique à l'écran : profils et galerie réutilisent le polaroïd et le rendu canvas de fin de partie.
@@ -44,6 +44,11 @@ Dernière mise à jour : 29 novembre 2026.
 - **Pings** toutes les 2 s, contrôle de présence toutes les 3 s ; connexion muette depuis 20 s fermée. Un joueur resté « connecté » sans aucune connexion (redémarrage du serveur lors d'une mise en ligne) passe déconnecté au bout de 20 s.
 - **Vote anonyme** : le client désigne le meme par sa position dans l'ordre de passage (`{ type: 'vote', index, note }`), jamais par son auteur, qu'il ne connaît pas. Pendant le vote, la liste des joueurs ne marque plus l'auteur comme « fait » (ça le trahissait).
 - Moteur : `heartbeat()`, `phaseStartedAt` dans la vue, compteurs de vote, `fauto.libraryEmpty`.
+- Lot 4.1 (retours des parties après le lot 4), en attente de validation (0.4.1) :
+  - Vote : 25 s par meme (au lieu de 20).
+  - Erreur « already voted » : la note du curseur partait parfois juste après la validation (curseur bougé puis « Valider » dans le quart de seconde). L'appli ne l'envoie plus, et le serveur ignore sans erreur une note du curseur arrivée après la validation ou une même note envoyée deux fois.
+  - Connexion impossible après une partie : « Créer une partie » depuis l'accueil ouvrait un **second** salon pendant que d'autres lançaient la revanche dans l'ancien ; le groupe se retrouvait coupé en deux, et ceux partis dans la photothèque restaient « absents » dans le salon de revanche, ce qui bloquait le lancement. Désormais : un seul salon (une partie finie est rouverte au lieu d'en créer un autre, et deux créations simultanées donnent le même salon), un absent libère sa place au bout de 30 s, le premier qui revient dans un salon sans organisateur connecté prend la main, et un salon vidé peut être rouvert par n'importe quel membre.
+  - Vérifié en local avec des joueurs simulés : partie complète sans erreur, deux « Créer » simultanés après une partie finie → même salon, absents retirés au bout de 30 s.
 
 ## Décisions techniques (lot 4)
 
