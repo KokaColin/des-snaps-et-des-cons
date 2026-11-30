@@ -53,6 +53,11 @@ export class Room {
   lastError = $state<string | null>(null);
   /** Décalage d'horloge : heure du serveur ≈ Date.now() + offset. */
   offset = $state(0);
+  /**
+   * Nombre de connexions acceptées par le serveur. Quand il augmente (reconnexion), les écrans
+   * renvoient ce qui a pu se perdre pendant la coupure (brouillon de texte, note du curseur).
+   */
+  connections = $state(0);
 
   private ws: WebSocket | null = null;
   private retries = 0;
@@ -143,6 +148,7 @@ export class Room {
         if (msg.token) writeToken(this.code, msg.token);
         this.retries = 0;
         this.status = 'online';
+        this.connections += 1;
         break;
       case 'view':
         this.offset = msg.view.serverNow - Date.now();

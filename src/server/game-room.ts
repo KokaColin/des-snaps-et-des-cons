@@ -22,9 +22,12 @@ import type { GameState, PlayerId } from '../shared/types';
 import { viewFor } from '../shared/view';
 import { groupStub, type Env } from './env';
 import { randomToken, sha256Hex } from './lib/crypto';
+import { changeBetween, emptyCounts, FLUSH_DRAFTS_MS, kindOf, snapshot, type Snapshot, type WriteKind } from './lib/persistence';
 
 /** Partie supprimée après 2 h sans aucune action ni connexion. */
 const EXPIRE_AFTER_MS = 2 * 3600_000;
+/** L'heure de la dernière activité est réécrite au plus une fois par minute (voir `saveMeta`). */
+const META_ACTIVITY_EVERY_MS = 60_000;
 /** Contrôle de présence tant que des téléphones sont connectés. */
 const PRESENCE_EVERY_MS = 3_000;
 /** Connexion muette (ni ping ni message) au-delà de ce délai : fermée, le joueur passe déconnecté. */
@@ -79,8 +82,19 @@ export class GameRoom extends DurableObject<Env> {
   private readonly sql: SqlStorage;
   private meta: Meta | null = null;
   private state: GameState | null = null;
-  /** Dernier état enregistré (JSON), pour n'écrire et ne diffuser que les vrais changements. */
-  private saved = '';
+  /** Dernier état enregistré, pour n'écrire et ne diffuser que les vrais changements. */
+  private saved: Snapshot | null = null;
+  /** Compteur d'écritures depuis le démarrage de l'objet (voir `RoomInfo.writes`). */
+  private writes = emptyCounts();
+  private countingSince = Date.now();
+  /** Brouillons reçus mais pas encore écrits : instant du premier (écriture au plus tard 3 s après). */
+  private dirtySince: number | null = null;
+  /** Dernier état diffusé aux joueurs (indépendant de ce qui est écrit en base). */
+  private lastBroadcast = '';
+  /** Alarme déjà programmée (null : inconnue ou déclenchée). */
+  private alarmAt: number | null = null;
+  /** `meta` telle qu'écrite en base : contenu (hors activité) et instant d'activité écrit. */
+  private savedMeta = { sig: '', activity: 0 };
   /** Joueurs absents lors de la dernière diffusion. */
   private lastAbsent = '';
   /** Joueurs partis d'eux-mêmes (pour leur dire « left » plutôt que « kicked »). */
@@ -108,7 +122,7 @@ export class GameRoom extends DurableObject<Env> {
     this.meta = { code, creator, createdAt: now, lastActivityAt: now };
     this.state = createGame({ code, now, seed });
     await this.refreshLibrary();
-    this.persist();
+    this.persist('phase');
     await this.schedule(now);
     return true;
   }
@@ -134,6 +148,7 @@ export class GameRoom extends DurableObject<Env> {
       exists: live,
       phase: live ? (this.state?.phase ?? null) : null,
       players: live ? (this.state?.players.length ?? 0) : 0,
+      writes: { ...this.writes, since: this.countingSince },
     };
   }
 
@@ -178,7 +193,7 @@ export class GameRoom extends DurableObject<Env> {
     setConnection(this.state, join.playerId, true, now);
     this.touch(now);
     // Le nouveau venu doit recevoir la vue même si rien d'autre n'a changé.
-    await this.commit(now, used, true);
+    await this.commit(now, used, { force: true, presence: true });
   }
 
   private refuse(ws: WebSocket, join: Extract<Join, { ok: false }>): void {
@@ -225,7 +240,7 @@ export class GameRoom extends DurableObject<Env> {
     if (!result.ok) return { ok: false, reason: 'join_refused', error: result.error };
     if (!this.meta.opened) {
       this.meta.opened = true;
-      this.sql.exec('INSERT OR REPLACE INTO room (key, value) VALUES (?, ?)', 'meta', JSON.stringify(this.meta));
+      this.saveMeta('other');
     }
     return { ok: true, playerId: id, token: await this.issueToken(id) };
   }
@@ -284,6 +299,7 @@ export class GameRoom extends DurableObject<Env> {
   }
 
   override async alarm(): Promise<void> {
+    this.alarmAt = null; // celle-ci vient de se déclencher
     if (!this.meta || !this.state) return;
     const now = Date.now();
     if (now >= this.meta.lastActivityAt + EXPIRE_AFTER_MS) {
@@ -292,7 +308,7 @@ export class GameRoom extends DurableObject<Env> {
     }
     const used = this.state.usedPhotoIds.length;
     this.checkPresence(now);
-    await this.commit(now, used);
+    await this.commit(now, used, { presence: true });
   }
 
   // -------------------------------------------------------------------------------------------
@@ -319,7 +335,7 @@ export class GameRoom extends DurableObject<Env> {
     if (stillThere || !findPlayer(this.state, att.playerId)) return;
     const used = this.state.usedPhotoIds.length;
     setConnection(this.state, att.playerId, false, now);
-    await this.commit(now, used);
+    await this.commit(now, used, { presence: true });
   }
 
   /**
@@ -368,15 +384,39 @@ export class GameRoom extends DurableObject<Env> {
   }
 
   /** Après chaque événement : faire avancer le moteur, enregistrer, diffuser, reprogrammer l'alarme. */
-  private async commit(now: number, usedBefore: number, forceBroadcast = false): Promise<void> {
+  private async commit(
+    now: number,
+    usedBefore: number,
+    { force = false, presence = false }: { force?: boolean; presence?: boolean } = {},
+  ): Promise<void> {
     if (!this.state) return;
     tick(this.state, now);
     this.dropRemovedPlayers();
+    // Les signes de vie ne sont plus écrits à eux seuls : on les recalcule depuis les connexions
+    // ouvertes avant toute diffusion (sinon, après un réveil, un joueur paraîtrait « absent »).
+    this.refreshHeartbeats();
 
-    const json = JSON.stringify(this.state);
-    const changed = json !== this.saved;
-    if (changed) this.persist(json);
-    if (changed || forceBroadcast || this.absentSignature(now) !== this.lastAbsent) this.broadcast(now);
+    // Essentiel (phase, validations, votes, connexions…) : écrit tout de suite. Brouillons : écrits
+    // au plus tard FLUSH_DRAFTS_MS après le premier non écrit (l'alarme y veille). Signes de vie
+    // seuls : rien. Chaque écriture contient l'état complet le plus récent, jamais une version
+    // ancienne.
+    const snap = snapshot(this.state);
+    const change = changeBetween(this.saved, snap);
+    const phaseBefore = this.saved?.phase;
+    if (change === 'core') {
+      this.persist(kindOf(this.saved, snap, change, presence), snap);
+    } else if (change === 'drafts') {
+      this.dirtySince ??= now;
+      if (now >= this.dirtySince + FLUSH_DRAFTS_MS) this.persist('draft', snap);
+    }
+    if (phaseBefore !== snap.phase && (this.state.phase === 'final' || this.state.phase === 'aborted')) {
+      this.logWrites(this.state.phase);
+    }
+    // Diffusion : exactement comme avant (tout changement, y compris brouillons et signes de vie).
+    if (snap.full !== this.lastBroadcast || force || this.absentSignature(now) !== this.lastAbsent) {
+      this.lastBroadcast = snap.full;
+      this.broadcast(now);
+    }
 
     // Photos distribuées : on met à jour la photothèque (priorité aux moins jouées).
     const newlyUsed = this.state.usedPhotoIds.slice(usedBefore);
@@ -416,7 +456,7 @@ export class GameRoom extends DurableObject<Env> {
         }
       }
     }
-    if (changed) this.sql.exec('INSERT OR REPLACE INTO room (key, value) VALUES (?, ?)', 'meta', JSON.stringify(meta));
+    if (changed) this.saveMeta('other');
   }
 
   private broadcast(now: number): void {
@@ -442,7 +482,7 @@ export class GameRoom extends DurableObject<Env> {
       } catch {
         // déjà fermée
       }
-      this.sql.exec('DELETE FROM tokens WHERE player_id = ?', att.playerId);
+      this.write('other', 'DELETE FROM tokens WHERE player_id = ?', att.playerId);
     }
     this.leaving.clear();
   }
@@ -462,7 +502,25 @@ export class GameRoom extends DurableObject<Env> {
     const wake = nextWakeAt(this.state);
     if (wake !== null) candidates.push(wake);
     if (this.openSockets().length > 0) candidates.push(now + PRESENCE_EVERY_MS);
-    await this.ctx.storage.setAlarm(Math.max(now + 10, Math.min(...candidates)));
+    if (this.dirtySince !== null) candidates.push(this.dirtySince + FLUSH_DRAFTS_MS);
+    const at = Math.max(now + 10, Math.min(...candidates));
+    // Une alarme déjà prévue plus tôt suffit : en se déclenchant, elle recalcule la suivante.
+    // (Avant, l'alarme était reprogrammée à chaque message : une écriture à chaque fois.)
+    if (this.alarmAt !== null && this.alarmAt > now && this.alarmAt <= at) return;
+    await this.ctx.storage.setAlarm(at);
+    this.alarmAt = at;
+    this.writes.alarm += 1;
+  }
+
+  /** Signes de vie d'après les connexions ouvertes (pings et derniers messages). */
+  private refreshHeartbeats(): void {
+    if (!this.state) return;
+    for (const ws of this.openSockets()) {
+      const att = ws.deserializeAttachment() as Attachment | null;
+      if (!att?.playerId || !findPlayer(this.state, att.playerId)) continue;
+      const ping = this.ctx.getWebSocketAutoResponseTimestamp(ws)?.getTime() ?? 0;
+      heartbeat(this.state, att.playerId, Math.max(ping, att.lastMessageAt));
+    }
   }
 
   private async refreshLibrary(): Promise<void> {
@@ -483,6 +541,7 @@ export class GameRoom extends DurableObject<Env> {
         // déjà fermée
       }
     }
+    this.logWrites('expiration');
     await this.wipe();
   }
 
@@ -491,8 +550,12 @@ export class GameRoom extends DurableObject<Env> {
     await this.ctx.storage.deleteAll();
     this.meta = null;
     this.state = null;
-    this.saved = '';
+    this.saved = null;
     this.lastAbsent = '';
+    this.lastBroadcast = '';
+    this.dirtySince = null;
+    this.alarmAt = null;
+    this.savedMeta = { sig: '', activity: 0 };
     this.ensureTables();
   }
 
@@ -500,7 +563,7 @@ export class GameRoom extends DurableObject<Env> {
   private touch(now: number): void {
     if (!this.meta) return;
     this.meta.lastActivityAt = now;
-    this.sql.exec('INSERT OR REPLACE INTO room (key, value) VALUES (?, ?)', 'meta', JSON.stringify(this.meta));
+    this.saveMeta('other');
   }
 
   private isLive(now: number): boolean {
@@ -510,7 +573,7 @@ export class GameRoom extends DurableObject<Env> {
   /** Jeton de l'appareil (seul son haché est stocké). */
   private async issueToken(playerId: PlayerId): Promise<string> {
     const token = randomToken();
-    this.sql.exec('INSERT OR REPLACE INTO tokens (token_hash, player_id) VALUES (?, ?)', await sha256Hex(token), playerId);
+    this.write('other', 'INSERT OR REPLACE INTO tokens (token_hash, player_id) VALUES (?, ?)', await sha256Hex(token), playerId);
     return token;
   }
 
@@ -535,18 +598,45 @@ export class GameRoom extends DurableObject<Env> {
     this.state = null;
     for (const row of this.sql.exec('SELECT key, value FROM room')) {
       if (row.key === 'meta') this.meta = JSON.parse(String(row.value)) as Meta;
-      if (row.key === 'state') {
-        this.saved = String(row.value);
-        this.state = JSON.parse(this.saved) as GameState;
-      }
+      if (row.key === 'state') this.state = JSON.parse(String(row.value)) as GameState;
     }
+    this.saved = this.state ? snapshot(this.state) : null;
+    this.savedMeta = this.meta
+      ? { sig: JSON.stringify({ ...this.meta, lastActivityAt: 0 }), activity: this.meta.lastActivityAt }
+      : { sig: '', activity: 0 };
   }
 
-  private persist(json = this.state ? JSON.stringify(this.state) : ''): void {
-    if (!this.meta || !this.state) return;
-    this.sql.exec('INSERT OR REPLACE INTO room (key, value) VALUES (?, ?)', 'meta', JSON.stringify(this.meta));
-    this.sql.exec('INSERT OR REPLACE INTO room (key, value) VALUES (?, ?)', 'state', json);
-    this.saved = json;
+  private persist(kind: WriteKind, snap = this.state ? snapshot(this.state) : null): void {
+    if (!this.meta || !this.state || !snap) return;
+    this.saveMeta(kind);
+    this.write(kind, 'INSERT OR REPLACE INTO room (key, value) VALUES (?, ?)', 'state', snap.full);
+    this.saved = snap;
+    this.dirtySince = null;
+  }
+
+  /**
+   * `meta` n'est écrite que si elle a vraiment changé. Seule exception : l'heure de la dernière
+   * activité (expiration après 2 h), réécrite au plus une fois par minute. Après un redémarrage,
+   * une partie inactive peut donc expirer jusqu'à une minute plus tôt ; aucune donnée de jeu n'en dépend.
+   */
+  private saveMeta(kind: WriteKind): void {
+    if (!this.meta) return;
+    const sig = JSON.stringify({ ...this.meta, lastActivityAt: 0 });
+    const stale = this.meta.lastActivityAt - this.savedMeta.activity >= META_ACTIVITY_EVERY_MS;
+    if (sig === this.savedMeta.sig && !stale) return;
+    this.write(kind, 'INSERT OR REPLACE INTO room (key, value) VALUES (?, ?)', 'meta', JSON.stringify(this.meta));
+    this.savedMeta = { sig, activity: this.meta.lastActivityAt };
+  }
+
+  /** Écriture en base, comptée dans sa catégorie (lignes réellement écrites selon SQLite). */
+  private write(kind: WriteKind, query: string, ...args: SqlStorageValue[]): void {
+    this.writes[kind] += this.sql.exec(query, ...args).rowsWritten;
+  }
+
+  /** Bilan des écritures dans les journaux Cloudflare (fin de partie, partie arrêtée, expiration). */
+  private logWrites(reason: string): void {
+    const total = Object.values(this.writes).reduce((a, b) => a + b, 0);
+    console.log(`écritures GameRoom ${this.meta?.code ?? '?'} (${reason}) : ${total}`, JSON.stringify(this.writes));
   }
 }
 

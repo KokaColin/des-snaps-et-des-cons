@@ -106,6 +106,11 @@ export interface RoomInfo {
   exists: boolean;
   phase: string | null;
   players: number;
+  /**
+   * Compteur d'écritures de la partie depuis le dernier démarrage de son objet (lignes SQLite ;
+   * alarmes : 1 par programmation), par catégorie. Sert à surveiller l'offre gratuite Cloudflare.
+   */
+  writes?: Record<string, number>;
 }
 
 export const PASSWORD_MIN_LENGTH = 6;

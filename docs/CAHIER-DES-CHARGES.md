@@ -134,6 +134,9 @@ Tout tient sur l'offre gratuite Cloudflare (Workers + Durable Objects SQLite), *
 | Requêtes Durable Objects | 100 000 / jour (WebSocket entrants 20 pour 1) | < 100 |
 | Durée Durable Objects | 13 000 Go-s / jour | ~115 Go-s |
 | Stockage SQLite | 5 Go | photo ~250 Ko + miniature ~30 Ko |
+| Lignes écrites Durable Objects | 100 000 / jour | ~1 200 (partie de 16 min, estimé d'après la mesure) ; salle ouverte sans jeu ~1 200 / h |
+
+Écritures d'une partie (mesurées en local, `scripts/measure-writes.mjs`) : l'essentiel (phases, validations, votes, connexions, Fauto) est écrit immédiatement ; les brouillons de texte et notes du curseur au plus tard 3 s après réception, et l'appli les renvoie à chaque reconnexion ; les signes de vie ne sont jamais écrits à eux seuls. Le compteur par catégorie est lisible sur `GET /api/rooms/<code>` (champ `writes`) et dans les journaux Cloudflare en fin de partie.
 
 ## Feuille de route
 

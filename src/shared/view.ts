@@ -38,6 +38,9 @@ export interface GameView {
   creation: {
     assignment: Assignment;
     draft: TextLayer[] | null;
+    /** Version du brouillon sur le serveur (0 : aucun) et appareil qui l'a écrite. */
+    draftRev: number;
+    draftDevice: string | null;
     submitted: boolean;
   } | null;
   vote: {
@@ -48,6 +51,8 @@ export interface GameView {
     myNote: number | null;
     /** Note du curseur enregistrée mais pas validée (envoyée d'office à la fin du chrono). */
     myDraft: number | null;
+    myDraftRev: number;
+    myDraftDevice: string | null;
     /** Notes déjà données sur ce meme / nombre de votants (tout le monde sauf l'auteur). */
     voted: number;
     voters: number;
@@ -112,6 +117,8 @@ export function viewFor(state: GameState, me: PlayerId, now: number): GameView {
         ? {
             assignment: { ...assignment },
             draft: round.drafts[me] ? structuredClone(round.drafts[me]) : null,
+            draftRev: round.draftRevs?.[me]?.rev ?? 0,
+            draftDevice: round.draftRevs?.[me]?.device || null,
             submitted: Boolean(round.submitted[me]),
           }
         : null,
@@ -124,6 +131,8 @@ export function viewFor(state: GameState, me: PlayerId, now: number): GameView {
             isMine: currentAuthor === me,
             myNote: round.votes[currentAuthor]?.[me] ?? null,
             myDraft: round.voteDrafts?.[currentAuthor]?.[me] ?? null,
+            myDraftRev: round.voteDraftRevs?.[currentAuthor]?.[me]?.rev ?? 0,
+            myDraftDevice: round.voteDraftRevs?.[currentAuthor]?.[me]?.device || null,
             voted: Object.keys(round.votes[currentAuthor] ?? {}).length,
             voters: state.players.length - 1,
           }

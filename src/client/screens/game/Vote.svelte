@@ -6,6 +6,7 @@
   import { errorMessage } from '../../lib/errors';
   import { vibrate } from '../../lib/meme-render';
   import { noteStyle } from '../../lib/note-style';
+  import { DEVICE_ID, serverDraftWins } from '../../lib/draft-sync';
   import type { Room } from '../../lib/room.svelte';
 
   let { room, view }: { room: Room; view: GameView } = $props();
@@ -21,12 +22,45 @@
 
   // La note du curseur est enregistrée au fil de l'eau (y compris celle de départ) :
   // si le chrono se termine avant la validation, c'est elle qui compte.
+  // Chaque envoi dit quelle version du serveur on a vue et depuis quel appareil (voir draft-sync).
+  let seenRev = untrack(() => view.vote?.myDraftRev ?? 0);
+  let lastSent = untrack(() => view.vote?.myDraft ?? null);
   let draftTimer: ReturnType<typeof setTimeout> | undefined;
+
+  function sendNote(value: number) {
+    lastSent = value;
+    room.send({ type: 'voteDraft', index: vote.index, note: value, base: seenRev, device: DEVICE_ID });
+  }
+
   $effect(() => {
     const value = note;
-    if (vote.isMine || vote.myNote !== null || sending) return;
-    draftTimer = setTimeout(() => room.send({ type: 'voteDraft', index: vote.index, note: value }), 250);
+    if (vote.isMine || vote.myNote !== null || sending || value === lastSent) return;
+    draftTimer = setTimeout(() => sendNote(value), 250);
     return () => clearTimeout(draftTimer);
+  });
+
+  // Note plus récente donnée depuis un autre appareil : on l'affiche à la place.
+  $effect(() => {
+    const v = view.vote;
+    if (!v) return;
+    untrack(() => {
+      if (serverDraftWins(seenRev, v.myDraftRev, v.myDraftDevice, DEVICE_ID) && v.myDraft !== null && v.myNote === null) {
+        note = v.myDraft;
+        lastSent = v.myDraft;
+      }
+      if (v.myDraftRev > seenRev) seenRev = v.myDraftRev;
+    });
+  });
+
+  // Reconnexion : la note bougée pendant la coupure n'est jamais partie, on la renvoie.
+  let connections = untrack(() => room.connections);
+  $effect(() => {
+    const n = room.connections;
+    if (n === connections) return;
+    connections = n;
+    untrack(() => {
+      if (!vote.isMine && vote.myNote === null && !sending) sendNote(note);
+    });
   });
 
   function send() {

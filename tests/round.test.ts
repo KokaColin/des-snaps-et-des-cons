@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { currentRound, nextWakeAt, setConnection, setLibrary, tick } from '../src/shared/engine';
 import { drawPhotos } from '../src/shared/photos';
+import { viewFor } from '../src/shared/view';
 import { act, expectOk, ids, layer, library, lobby, nextRound, playRound, skipPrevote, started, submitAll, voteAll } from './helpers';
 
 describe('Attribution des photos', () => {
@@ -252,5 +253,92 @@ describe('Rythme du vote (retours de la première partie)', () => {
     tick(s, s.deadline!);
     expect(round.votes[author] ?? {}).toEqual({});
     skipPrevote(s);
+  });
+});
+
+describe('Brouillons de texte : versions et appareils', () => {
+  it('chaque brouillon accepté augmente la version et retient l’appareil', () => {
+    const s = started(3);
+    expectOk(act(s, 'm1', { type: 'draft', layers: [layer('a')], base: 0, device: 'tel' }));
+    expectOk(act(s, 'm1', { type: 'draft', layers: [layer('ab')], base: 0, device: 'tel' }));
+    expect(currentRound(s).draftRevs?.m1).toEqual({ rev: 2, device: 'tel' });
+    const v = viewFor(s, 'm1', s.phaseStartedAt);
+    expect(v.creation).toMatchObject({ draftRev: 2, draftDevice: 'tel' });
+    expect(v.creation!.draft![0]!.text).toBe('ab');
+  });
+
+  it('un brouillon ancien d’un autre appareil n’écrase pas une version plus récente', () => {
+    const s = started(3);
+    expectOk(act(s, 'm1', { type: 'draft', layers: [layer('ordi v1')], base: 0, device: 'ordi' }));
+    // Le téléphone a vu la version 1 puis écrit la version 2.
+    expectOk(act(s, 'm1', { type: 'draft', layers: [layer('tel v2')], base: 1, device: 'tel' }));
+    // L'ordinateur, revenu d'une coupure, renvoie son texte basé sur la version 1 : ignoré.
+    expectOk(act(s, 'm1', { type: 'draft', layers: [layer('ordi hors ligne')], base: 1, device: 'ordi' }));
+    expect(currentRound(s).drafts.m1![0]!.text).toBe('tel v2');
+    expect(currentRound(s).draftRevs?.m1).toEqual({ rev: 2, device: 'tel' });
+    // Après avoir repris la version 2, l'ordinateur peut de nouveau écrire.
+    expectOk(act(s, 'm1', { type: 'draft', layers: [layer('ordi v3')], base: 2, device: 'ordi' }));
+    expect(currentRound(s).drafts.m1![0]!.text).toBe('ordi v3');
+  });
+
+  it('même appareil : ses envois arrivent dans l’ordre, le plus récent gagne toujours', () => {
+    const s = started(3);
+    for (const text of ['a', 'ab', 'abc']) {
+      expectOk(act(s, 'm1', { type: 'draft', layers: [layer(text)], base: 0, device: 'tel' }));
+    }
+    expect(currentRound(s).drafts.m1![0]!.text).toBe('abc');
+  });
+
+  it('renvoi identique (reconnexion) : rien ne change, pas de nouvelle version', () => {
+    const s = started(3);
+    expectOk(act(s, 'm1', { type: 'draft', layers: [layer('pareil')], base: 0, device: 'tel' }));
+    expectOk(act(s, 'm1', { type: 'draft', layers: [layer('pareil')], base: 1, device: 'tel' }));
+    expect(currentRound(s).draftRevs?.m1?.rev).toBe(1);
+  });
+
+  it('ancienne appli (sans version ni appareil) : acceptée comme avant', () => {
+    const s = started(3);
+    expectOk(act(s, 'm1', { type: 'draft', layers: [layer('tel')], base: 0, device: 'tel' }));
+    expectOk(act(s, 'm1', { type: 'draft', layers: [layer('vieille appli')] }));
+    expect(currentRound(s).drafts.m1![0]!.text).toBe('vieille appli');
+  });
+});
+
+describe('Note du curseur : versions et appareils', () => {
+  function atVote() {
+    const s = started(3);
+    submitAll(s);
+    const author = currentRound(s).voteOrder[0]!;
+    const voter = ids(s).find((id) => id !== author)!;
+    return { s, author, voter };
+  }
+
+  it('une note ancienne d’un autre appareil n’écrase pas une note plus récente', () => {
+    const { s, author, voter } = atVote();
+    expectOk(act(s, voter, { type: 'voteDraft', index: 0, note: 8, base: 0, device: 'ordi' }));
+    expectOk(act(s, voter, { type: 'voteDraft', index: 0, note: 19, base: 1, device: 'tel' }));
+    // L'ordinateur revient d'une coupure et renvoie sa note basée sur la version 1 : ignorée.
+    expectOk(act(s, voter, { type: 'voteDraft', index: 0, note: 3, base: 1, device: 'ordi' }));
+    expect(currentRound(s).voteDrafts?.[author]?.[voter]).toBe(19);
+    const v = viewFor(s, voter, s.phaseStartedAt);
+    expect(v.vote).toMatchObject({ myDraft: 19, myDraftRev: 2, myDraftDevice: 'tel' });
+    // À la fin du chrono, c'est la note la plus récente qui compte.
+    tick(s, s.deadline!);
+    expect(s.rounds[0]!.votes[author]?.[voter]).toBe(19);
+  });
+
+  it('même appareil : la dernière position du curseur gagne ; renvoi identique sans effet', () => {
+    const { s, author, voter } = atVote();
+    for (const note of [12, 15, 18]) expectOk(act(s, voter, { type: 'voteDraft', index: 0, note, base: 0, device: 'tel' }));
+    expectOk(act(s, voter, { type: 'voteDraft', index: 0, note: 18, base: 3, device: 'tel' }));
+    expect(currentRound(s).voteDrafts?.[author]?.[voter]).toBe(18);
+    expect(viewFor(s, voter, s.phaseStartedAt).vote!.myDraftRev).toBe(3);
+  });
+
+  it('ancienne appli (sans version) : acceptée comme avant', () => {
+    const { s, author, voter } = atVote();
+    expectOk(act(s, voter, { type: 'voteDraft', index: 0, note: 9, base: 0, device: 'tel' }));
+    expectOk(act(s, voter, { type: 'voteDraft', index: 0, note: 14 }));
+    expect(currentRound(s).voteDrafts?.[author]?.[voter]).toBe(14);
   });
 });
