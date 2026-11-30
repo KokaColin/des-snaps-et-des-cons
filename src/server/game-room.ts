@@ -22,6 +22,7 @@ import type { GameState, PlayerId } from '../shared/types';
 import { viewFor } from '../shared/view';
 import { groupStub, type Env } from './env';
 import { randomToken, sha256Hex } from './lib/crypto';
+import { changeBetween, emptyCounts, kindOf, snapshot, type Snapshot, type WriteKind } from './lib/persistence';
 
 /** Partie supprimée après 2 h sans aucune action ni connexion. */
 const EXPIRE_AFTER_MS = 2 * 3600_000;
@@ -79,8 +80,11 @@ export class GameRoom extends DurableObject<Env> {
   private readonly sql: SqlStorage;
   private meta: Meta | null = null;
   private state: GameState | null = null;
-  /** Dernier état enregistré (JSON), pour n'écrire et ne diffuser que les vrais changements. */
-  private saved = '';
+  /** Dernier état enregistré, pour n'écrire et ne diffuser que les vrais changements. */
+  private saved: Snapshot | null = null;
+  /** Compteur d'écritures depuis le démarrage de l'objet (voir `RoomInfo.writes`). */
+  private writes = emptyCounts();
+  private countingSince = Date.now();
   /** Joueurs absents lors de la dernière diffusion. */
   private lastAbsent = '';
   /** Joueurs partis d'eux-mêmes (pour leur dire « left » plutôt que « kicked »). */
@@ -108,7 +112,7 @@ export class GameRoom extends DurableObject<Env> {
     this.meta = { code, creator, createdAt: now, lastActivityAt: now };
     this.state = createGame({ code, now, seed });
     await this.refreshLibrary();
-    this.persist();
+    this.persist('phase');
     await this.schedule(now);
     return true;
   }
@@ -134,6 +138,7 @@ export class GameRoom extends DurableObject<Env> {
       exists: live,
       phase: live ? (this.state?.phase ?? null) : null,
       players: live ? (this.state?.players.length ?? 0) : 0,
+      writes: { ...this.writes, since: this.countingSince },
     };
   }
 
@@ -178,7 +183,7 @@ export class GameRoom extends DurableObject<Env> {
     setConnection(this.state, join.playerId, true, now);
     this.touch(now);
     // Le nouveau venu doit recevoir la vue même si rien d'autre n'a changé.
-    await this.commit(now, used, true);
+    await this.commit(now, used, { force: true, presence: true });
   }
 
   private refuse(ws: WebSocket, join: Extract<Join, { ok: false }>): void {
@@ -225,7 +230,7 @@ export class GameRoom extends DurableObject<Env> {
     if (!result.ok) return { ok: false, reason: 'join_refused', error: result.error };
     if (!this.meta.opened) {
       this.meta.opened = true;
-      this.sql.exec('INSERT OR REPLACE INTO room (key, value) VALUES (?, ?)', 'meta', JSON.stringify(this.meta));
+      this.write('other', 'INSERT OR REPLACE INTO room (key, value) VALUES (?, ?)', 'meta', JSON.stringify(this.meta));
     }
     return { ok: true, playerId: id, token: await this.issueToken(id) };
   }
@@ -292,7 +297,7 @@ export class GameRoom extends DurableObject<Env> {
     }
     const used = this.state.usedPhotoIds.length;
     this.checkPresence(now);
-    await this.commit(now, used);
+    await this.commit(now, used, { presence: true });
   }
 
   // -------------------------------------------------------------------------------------------
@@ -319,7 +324,7 @@ export class GameRoom extends DurableObject<Env> {
     if (stillThere || !findPlayer(this.state, att.playerId)) return;
     const used = this.state.usedPhotoIds.length;
     setConnection(this.state, att.playerId, false, now);
-    await this.commit(now, used);
+    await this.commit(now, used, { presence: true });
   }
 
   /**
@@ -368,14 +373,24 @@ export class GameRoom extends DurableObject<Env> {
   }
 
   /** Après chaque événement : faire avancer le moteur, enregistrer, diffuser, reprogrammer l'alarme. */
-  private async commit(now: number, usedBefore: number, forceBroadcast = false): Promise<void> {
+  private async commit(
+    now: number,
+    usedBefore: number,
+    { force = false, presence = false }: { force?: boolean; presence?: boolean } = {},
+  ): Promise<void> {
     if (!this.state) return;
     tick(this.state, now);
     this.dropRemovedPlayers();
+    const forceBroadcast = force;
 
-    const json = JSON.stringify(this.state);
-    const changed = json !== this.saved;
-    if (changed) this.persist(json);
+    const snap = snapshot(this.state);
+    const change = changeBetween(this.saved, snap);
+    const changed = change !== 'none';
+    const phaseBefore = this.saved?.phase;
+    if (changed) this.persist(kindOf(this.saved, snap, change, presence), snap);
+    if (phaseBefore !== snap.phase && (this.state.phase === 'final' || this.state.phase === 'aborted')) {
+      this.logWrites(this.state.phase);
+    }
     if (changed || forceBroadcast || this.absentSignature(now) !== this.lastAbsent) this.broadcast(now);
 
     // Photos distribuées : on met à jour la photothèque (priorité aux moins jouées).
@@ -416,7 +431,7 @@ export class GameRoom extends DurableObject<Env> {
         }
       }
     }
-    if (changed) this.sql.exec('INSERT OR REPLACE INTO room (key, value) VALUES (?, ?)', 'meta', JSON.stringify(meta));
+    if (changed) this.write('other', 'INSERT OR REPLACE INTO room (key, value) VALUES (?, ?)', 'meta', JSON.stringify(meta));
   }
 
   private broadcast(now: number): void {
@@ -442,7 +457,7 @@ export class GameRoom extends DurableObject<Env> {
       } catch {
         // déjà fermée
       }
-      this.sql.exec('DELETE FROM tokens WHERE player_id = ?', att.playerId);
+      this.write('other', 'DELETE FROM tokens WHERE player_id = ?', att.playerId);
     }
     this.leaving.clear();
   }
@@ -463,6 +478,7 @@ export class GameRoom extends DurableObject<Env> {
     if (wake !== null) candidates.push(wake);
     if (this.openSockets().length > 0) candidates.push(now + PRESENCE_EVERY_MS);
     await this.ctx.storage.setAlarm(Math.max(now + 10, Math.min(...candidates)));
+    this.writes.alarm += 1;
   }
 
   private async refreshLibrary(): Promise<void> {
@@ -483,6 +499,7 @@ export class GameRoom extends DurableObject<Env> {
         // déjà fermée
       }
     }
+    this.logWrites('expiration');
     await this.wipe();
   }
 
@@ -491,7 +508,7 @@ export class GameRoom extends DurableObject<Env> {
     await this.ctx.storage.deleteAll();
     this.meta = null;
     this.state = null;
-    this.saved = '';
+    this.saved = null;
     this.lastAbsent = '';
     this.ensureTables();
   }
@@ -500,7 +517,7 @@ export class GameRoom extends DurableObject<Env> {
   private touch(now: number): void {
     if (!this.meta) return;
     this.meta.lastActivityAt = now;
-    this.sql.exec('INSERT OR REPLACE INTO room (key, value) VALUES (?, ?)', 'meta', JSON.stringify(this.meta));
+    this.write('other', 'INSERT OR REPLACE INTO room (key, value) VALUES (?, ?)', 'meta', JSON.stringify(this.meta));
   }
 
   private isLive(now: number): boolean {
@@ -510,7 +527,7 @@ export class GameRoom extends DurableObject<Env> {
   /** Jeton de l'appareil (seul son haché est stocké). */
   private async issueToken(playerId: PlayerId): Promise<string> {
     const token = randomToken();
-    this.sql.exec('INSERT OR REPLACE INTO tokens (token_hash, player_id) VALUES (?, ?)', await sha256Hex(token), playerId);
+    this.write('other', 'INSERT OR REPLACE INTO tokens (token_hash, player_id) VALUES (?, ?)', await sha256Hex(token), playerId);
     return token;
   }
 
@@ -535,18 +552,27 @@ export class GameRoom extends DurableObject<Env> {
     this.state = null;
     for (const row of this.sql.exec('SELECT key, value FROM room')) {
       if (row.key === 'meta') this.meta = JSON.parse(String(row.value)) as Meta;
-      if (row.key === 'state') {
-        this.saved = String(row.value);
-        this.state = JSON.parse(this.saved) as GameState;
-      }
+      if (row.key === 'state') this.state = JSON.parse(String(row.value)) as GameState;
     }
+    this.saved = this.state ? snapshot(this.state) : null;
   }
 
-  private persist(json = this.state ? JSON.stringify(this.state) : ''): void {
-    if (!this.meta || !this.state) return;
-    this.sql.exec('INSERT OR REPLACE INTO room (key, value) VALUES (?, ?)', 'meta', JSON.stringify(this.meta));
-    this.sql.exec('INSERT OR REPLACE INTO room (key, value) VALUES (?, ?)', 'state', json);
-    this.saved = json;
+  private persist(kind: WriteKind, snap = this.state ? snapshot(this.state) : null): void {
+    if (!this.meta || !this.state || !snap) return;
+    this.write(kind, 'INSERT OR REPLACE INTO room (key, value) VALUES (?, ?)', 'meta', JSON.stringify(this.meta));
+    this.write(kind, 'INSERT OR REPLACE INTO room (key, value) VALUES (?, ?)', 'state', snap.full);
+    this.saved = snap;
+  }
+
+  /** Écriture en base, comptée dans sa catégorie (lignes réellement écrites selon SQLite). */
+  private write(kind: WriteKind, query: string, ...args: SqlStorageValue[]): void {
+    this.writes[kind] += this.sql.exec(query, ...args).rowsWritten;
+  }
+
+  /** Bilan des écritures dans les journaux Cloudflare (fin de partie, partie arrêtée, expiration). */
+  private logWrites(reason: string): void {
+    const total = Object.values(this.writes).reduce((a, b) => a + b, 0);
+    console.log(`écritures GameRoom ${this.meta?.code ?? '?'} (${reason}) : ${total}`, JSON.stringify(this.writes));
   }
 }
 

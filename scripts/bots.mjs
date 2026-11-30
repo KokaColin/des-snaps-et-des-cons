@@ -13,6 +13,8 @@ import fs from 'node:fs';
  *   GENEROUS=all     tout le monde met 22 (memes légendaires)
  *   LAZY=<nom>       ce joueur bouge le curseur (17) sans jamais valider
  *   TOKENS=<fichier> enregistre les jetons d'appareil (pour simuler un retour)
+ *   CHATTY=1         trafic réaliste : ~15 brouillons de texte par meme (toutes les 0,6 s)
+ *                    et 3 positions du curseur avant chaque vote
  * Code de sortie 0 si la partie arrive à la fin, 1 sinon ; les erreurs reçues sont listées (STATS).
  */
 const BASE = 'http://localhost:8787';
@@ -75,9 +77,13 @@ function bot(label, code, { cookie = null, name = null, host = false, generous =
             { text: `${label} manche ${r}`, x: 0.5, y: 0.1, size: 0.09, style: 'classic', color: 'white' },
             { text: 'en bandeau snap', x: 0.5, y: 0.8, size: 0.09, style: 'snap', color: 'yellow' },
           ];
-          send({ type: 'draft', layers });
-          stats.drafts++;
-          await sleep(500);
+          const typing = process.env.CHATTY ? 15 : 1;
+          for (let i = 1; i <= typing; i++) {
+            const partial = layers.map((l) => ({ ...l, text: l.text.slice(0, Math.ceil((l.text.length * i) / typing)) }));
+            send({ type: 'draft', layers: partial });
+            stats.drafts++;
+            await sleep(process.env.CHATTY ? 600 : 500);
+          }
           send({ type: 'submit', layers });
           stats.submits++;
         });
@@ -90,8 +96,19 @@ function bot(label, code, { cookie = null, name = null, host = false, generous =
             stats.drafts17 = (stats.drafts17 ?? 0) + 1;
             return;
           }
-          send({ type: 'vote', index: v.vote.index, note: generous ? 22 : 5 + Math.floor(Math.random() * 17) });
-          stats.votes++;
+          const note = generous ? 22 : 5 + Math.floor(Math.random() * 17);
+          const slide = async () => {
+            if (process.env.CHATTY) {
+              for (const n of [11 + 3, note - 2, note]) {
+                send({ type: 'voteDraft', index: v.vote.index, note: Math.max(0, Math.min(22, n)) });
+                stats.voteDrafts = (stats.voteDrafts ?? 0) + 1;
+                await sleep(300);
+              }
+            }
+            send({ type: 'vote', index: v.vote.index, note });
+            stats.votes++;
+          };
+          void slide();
         });
       }
       const mine = v.fauto?.mine;
