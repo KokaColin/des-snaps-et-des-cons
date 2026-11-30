@@ -4,6 +4,7 @@ import {
   addPlayer,
   createGame,
   dispatch,
+  reopenLobby,
   findPlayer,
   heartbeat,
   isAbsent,
@@ -39,6 +40,11 @@ interface Meta {
   gameStartedAt?: number | null;
   /** La partie terminée a été enregistrée dans `Group` (remis à faux à la revanche). */
   recorded?: boolean;
+  /**
+   * Quelqu'un est déjà entré dans ce salon. Ensuite, un salon vidé (tout le monde parti) peut être
+   * rouvert par n'importe quel membre, pas seulement par son créateur.
+   */
+  opened?: boolean;
 }
 
 /** Infos attachées à chaque connexion (survivent à l'hibernation). */
@@ -104,6 +110,21 @@ export class GameRoom extends DurableObject<Env> {
     await this.refreshLibrary();
     this.persist();
     await this.schedule(now);
+    return true;
+  }
+
+  /**
+   * « Créer une partie » alors que la précédente est finie : on rouvre ce salon (comme une
+   * revanche) au lieu d'en créer un second. Renvoie false si la partie n'est pas finie.
+   */
+  async reopen(): Promise<boolean> {
+    const now = Date.now();
+    if (!this.isLive(now) || !this.state) return false;
+    const used = this.state.usedPhotoIds.length;
+    if (!reopenLobby(this.state, now).ok) return false;
+    this.touch(now);
+    await this.refreshLibrary();
+    await this.commit(now, used);
     return true;
   }
 
@@ -188,7 +209,9 @@ export class GameRoom extends DurableObject<Env> {
 
     if (token && !member && !name) return { ok: false, reason: 'invalid_token' };
     if (this.state.phase !== 'lobby') return { ok: false, reason: 'join_refused', error: 'game_started' };
-    if (this.state.players.length === 0 && member !== this.meta.creator) return { ok: false, reason: 'waiting_for_host' };
+    if (this.state.players.length === 0 && !this.meta.opened && member !== this.meta.creator) {
+      return { ok: false, reason: 'waiting_for_host' };
+    }
     if (!member && !name) return { ok: false, reason: 'need_name' };
 
     await this.refreshLibrary();
@@ -200,6 +223,10 @@ export class GameRoom extends DurableObject<Env> {
       now,
     );
     if (!result.ok) return { ok: false, reason: 'join_refused', error: result.error };
+    if (!this.meta.opened) {
+      this.meta.opened = true;
+      this.sql.exec('INSERT OR REPLACE INTO room (key, value) VALUES (?, ?)', 'meta', JSON.stringify(this.meta));
+    }
     return { ok: true, playerId: id, token: await this.issueToken(id) };
   }
 

@@ -26,7 +26,7 @@ export default {
     const path = url.pathname;
 
     if (path === '/api/health') {
-      return json({ ok: true, game: 'Des Snaps et des Cons', version: '0.4.0' });
+      return json({ ok: true, game: 'Des Snaps et des Cons', version: '0.4.1' });
     }
 
     if (path.startsWith('/ws/')) {
@@ -50,16 +50,24 @@ export default {
       const group = groupStub(env);
       const member = await group.sessionMember(readCookie(request, SESSION_COOKIE));
       if (!member) return error('members_only', 401);
-      // Une partie est déjà au salon ou en cours : on la rejoint au lieu d'en créer une autre.
+      // Une seule partie à la fois pour le groupe, toujours dans le même salon tant qu'il vit :
+      // - au salon ou en cours : on la rejoint ;
+      // - terminée : on rouvre ce salon (comme une revanche) au lieu d'en créer un second, sinon
+      //   ceux restés sur l'écran de fin (ou qui lancent la revanche) se retrouvent à part.
+      const raw = await group.currentRoom();
       const current = await currentRoom(env);
       if (current.code && current.phase && ACTIVE_PHASES.has(current.phase)) {
+        return json({ code: current.code, existing: true });
+      }
+      if (current.code && current.phase === 'final' && (await roomStub(env, current.code).reopen())) {
         return json({ code: current.code, existing: true });
       }
       for (let attempt = 0; attempt < 8; attempt++) {
         const code = randomRoomCode();
         if (await roomStub(env, code).init(code, member)) {
-          await group.setCurrentRoom(code);
-          return json({ code, existing: false }, 201);
+          // Deux membres ont pu appuyer en même temps : on garde la première partie créée.
+          const kept = await group.claimCurrentRoom(raw, code);
+          return json({ code: kept, existing: kept !== code }, kept === code ? 201 : 200);
         }
       }
       return error('no_free_code', 503);

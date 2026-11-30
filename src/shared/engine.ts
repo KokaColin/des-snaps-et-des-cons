@@ -166,6 +166,12 @@ export function setConnection(state: GameState, playerId: PlayerId, connected: b
     const next = pickNewHost(state);
     if (next) state.hostId = next;
   }
+  // Retour d'un joueur alors que l'organisateur est absent (tout le monde était parti) : la main
+  // passe au plus ancien connecté, pour que personne n'attende un organisateur qui ne revient pas.
+  if (connected && state.hostId !== playerId && !findPlayer(state, state.hostId ?? '')?.connected) {
+    const next = pickNewHost(state);
+    if (next) state.hostId = next;
+  }
   if (state.hostId === null || !findPlayer(state, state.hostId)) state.hostId = pickNewHost(state);
   updateConnectivity(state, now);
   return OK;
@@ -296,6 +302,8 @@ function vote(state: GameState, voterId: PlayerId, index: number, note: number, 
   if (voterId === authorId) return fail('own_meme');
   if (!Number.isInteger(note) || note < 0 || note > state.config.maxNote) return fail('invalid_note');
   const votes = (round.votes[authorId] ??= {});
+  // Même note envoyée deux fois (double appui, renvoi après coupure) : sans effet, pas d'erreur.
+  if (votes[voterId] === note) return OK;
   if (votes[voterId] !== undefined) return fail('already_voted');
   votes[voterId] = note;
   delete round.voteDrafts?.[authorId]?.[voterId];
@@ -312,7 +320,8 @@ function voteDraft(state: GameState, voterId: PlayerId, index: number, note: num
   if (index !== round.voteCursor || !authorId) return fail('not_current_meme');
   if (voterId === authorId) return fail('own_meme');
   if (!Number.isInteger(note) || note < 0 || note > state.config.maxNote) return fail('invalid_note');
-  if (round.votes[authorId]?.[voterId] !== undefined) return fail('already_voted');
+  // Note validée entre-temps (le curseur est parti juste après la validation) : on l'ignore.
+  if (round.votes[authorId]?.[voterId] !== undefined) return OK;
   ((round.voteDrafts ??= {})[authorId] ??= {})[voterId] = note;
   return OK;
 }
@@ -332,8 +341,9 @@ function earlyAdvanceAt(state: GameState): number | null {
 
 /** À appeler régulièrement (alarme du serveur). Renvoie true si l'état a changé. */
 export function tick(state: GameState, now: number): boolean {
-  const before = `${state.phase}:${state.round}:${state.rounds.at(-1)?.voteCursor}:${state.deadline}`;
+  const before = `${state.phase}:${state.round}:${state.rounds.at(-1)?.voteCursor}:${state.deadline}:${state.players.length}`;
   updateConnectivity(state, now);
+  dropGoneFromLobby(state, now);
   if (state.phase === 'aborted') return true;
 
   // Plusieurs échéances peuvent être dépassées d'un coup (serveur endormi) : on rattrape.
@@ -347,7 +357,7 @@ export function tick(state: GameState, now: number): boolean {
     if (state.deadline === null || now < state.deadline) break;
     onDeadline(state, state.deadline);
   }
-  const after = `${state.phase}:${state.round}:${state.rounds.at(-1)?.voteCursor}:${state.deadline}`;
+  const after = `${state.phase}:${state.round}:${state.rounds.at(-1)?.voteCursor}:${state.deadline}:${state.players.length}`;
   return before !== after;
 }
 
@@ -360,6 +370,11 @@ export function nextWakeAt(state: GameState): number | null {
   }
   const early = earlyAdvanceAt(state);
   if (early !== null) candidates.push(early);
+  if (state.phase === 'lobby') {
+    for (const p of state.players) {
+      if (!p.connected && p.disconnectedAt !== null) candidates.push(p.disconnectedAt + lobbyDropAfterMs(state));
+    }
+  }
   if (state.phase === 'creation') {
     const round = currentRound(state);
     for (const p of state.players) {
@@ -521,6 +536,30 @@ function updateConnectivity(state: GameState, now: number): void {
     state.abortReason = 'not_enough_connected';
     setPhase(state, 'aborted', now, null);
   }
+}
+
+/** Délai de libération d'une place au salon (absent des parties créées avant ce réglage). */
+function lobbyDropAfterMs(state: GameState): number {
+  return state.config.lobbyDropAfterMs ?? DEFAULT_CONFIG.lobbyDropAfterMs;
+}
+
+/** Salon : les joueurs déconnectés depuis trop longtemps libèrent leur place. */
+function dropGoneFromLobby(state: GameState, now: number): void {
+  if (state.phase !== 'lobby') return;
+  const delay = lobbyDropAfterMs(state);
+  const gone = state.players.filter((p) => !p.connected && p.disconnectedAt !== null && now - p.disconnectedAt >= delay);
+  for (const p of gone) removePlayer(state, p.id);
+}
+
+/**
+ * Nouvelle partie dans le même salon une fois la précédente finie (bouton « Créer une partie »
+ * de l'accueil) : comme une revanche, mais sans passer par l'organisateur. Une seule partie à la
+ * fois pour le groupe, donc on réutilise toujours le salon existant.
+ */
+export function reopenLobby(state: GameState, now: number): Result {
+  if (state.phase !== 'final' && state.phase !== 'lobby') return fail('game_started');
+  if (state.phase === 'final') resetToLobby(state, now);
+  return OK;
 }
 
 function resetToLobby(state: GameState, now: number): void {

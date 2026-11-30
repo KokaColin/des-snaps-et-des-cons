@@ -49,6 +49,11 @@ export interface GameConfig {
   creationGraceMs: number;
   /** Partie arrêtée si moins de `minConnected` joueurs pendant ce délai. */
   abandonAfterMs: number;
+  /**
+   * Salon : un joueur déconnecté depuis ce délai libère sa place (il peut revenir comme un
+   * nouvel arrivant). Évite qu'un absent bloque le lancement, notamment après une revanche.
+   */
+  lobbyDropAfterMs: number;
   minConnected: number;
   /** Nombre de photos proposées par la roulette Fauto. */
   fautoOfferSize: number;
@@ -62,7 +67,7 @@ export const DEFAULT_CONFIG: GameConfig = {
   guestNameMaxLength: 12,
   creationMs: 90_000,
   prevoteMs: 3_000,
-  votePerMemeMs: 20_000,
+  votePerMemeMs: 25_000,
   voteMinMs: 5_000,
   resultsMs: 20_000,
   resultsWithGadgetMs: 30_000,
@@ -76,6 +81,7 @@ export const DEFAULT_CONFIG: GameConfig = {
   absentAfterMs: 5_000,
   creationGraceMs: 15_000,
   abandonAfterMs: 60_000,
+  lobbyDropAfterMs: 30_000,
   minConnected: 2,
   fautoOfferSize: 3,
 };
